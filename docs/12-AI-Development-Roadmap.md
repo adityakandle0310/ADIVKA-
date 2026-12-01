@@ -1,7 +1,18 @@
 # ADIVKA — AI Coding-Agent Instructions and Development Roadmap
 
-**Document status:** Draft v0.1  
+**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)  
 **Audience:** Developers and AI coding assistants working in this repository.
+
+## Confirmed business decisions (2026-12-01)
+
+These decisions supersede earlier draft assumptions:
+
+- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
+- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
+- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Brand:** ADIVKA is the confirmed product and marketplace brand.
+
 
 ## 1. Product context
 Build ADIVKA as an original multi-owner accommodation marketplace with Guest, Owner, and Admin experiences. Follow the requirements in `docs/`. Do not copy another company's branding, source code, proprietary text, or exact interface.
@@ -117,3 +128,16 @@ A task is complete only when implementation, validation, authorization, tests, e
 
 ## 7. Decisions required from product owner
 Confirm launch country, marketplace operating model, confirmation mode, revenue model, brand, cancellation policy, room allocation model, tax treatment, payout timing, maps provider, notification provider, hosting, and support process before production implementation.
+
+## 7. Next development step: technical foundation (before feature coding)
+
+1. Inspect the existing `frontend/`, `backend/`, and `assets/` directories and current Git status; preserve the existing ADIVKA repository and folder names.
+2. Confirm the frontend build tool separately. Express is the backend server and is not a replacement for Vite/Webpack or another React build tool. The user's preference is to avoid Vite; propose Webpack as an option and obtain confirmation before scaffolding.
+3. Create a minimal backend foundation: Express app, environment validation, health endpoint, centralized error handling, request logging, CORS/security middleware, and test setup.
+4. Create a minimal React foundation with Guest/Owner/Admin route shells and shared design tokens; do not implement booking/payment until the state model and provider strategy are agreed.
+5. Add MongoDB connection/configuration and initial models only after the API and data contracts are reviewed.
+6. Implement authentication and role/resource authorization, then owner onboarding/property verification.
+7. Implement property/room/rate/inventory management before guest booking.
+8. Implement booking holds, both confirmation modes, payment verification/webhooks, commissions, refunds and owner settlement with integration tests before enabling real payments.
+
+**India launch note:** INR is the launch currency assumption. Confirm GST/tax presentation, invoicing, owner KYC, payout process, cancellation/refund rules, and payment-provider account/compliance requirements with qualified advisors and providers before production. Do not hard-code tax rates or legal interpretations in application code.

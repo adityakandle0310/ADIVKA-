@@ -1,7 +1,18 @@
 # ADIVKA — Database Design
 
-**Document status:** Draft v0.1  
+**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)  
 **Database:** MongoDB Atlas with Mongoose
+
+## Confirmed business decisions (2026-12-01)
+
+These decisions supersede earlier draft assumptions:
+
+- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
+- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
+- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Brand:** ADIVKA is the confirmed product and marketplace brand.
+
 
 ## 1. Design principles
 - Model data around access patterns and consistency boundaries.
@@ -79,3 +90,11 @@ Validate all indexes against actual query patterns and MongoDB index constraints
 
 ## 7. Open schema decisions
 Confirm room allocation semantics (individual rooms vs room-type quantity), timezone rules, multi-room booking behavior, rate-plan complexity, retention rules, and expected reporting queries before finalizing schemas.
+
+## 6. Confirmed-decision data requirements
+
+- `properties.confirmationMode`: enum `INSTANT | OWNER_APPROVAL`; require an admin-approved default and owner-edit permissions subject to policy.
+- `bookings.confirmationModeSnapshot`: persist the mode used when the booking was created so later property-setting changes do not rewrite existing booking obligations.
+- `bookings.commissionSnapshot`: persist commission rate, calculation basis, amount, currency, and applicable rule/version at booking time.
+- `ownerProfiles`: include verification and payout-readiness states; only approved owners may publish properties or receive eligible payouts.
+- `bookingEvents`: record owner approval/rejection, deadline expiry, payment verification, confirmation and refund transitions with actor and timestamp.

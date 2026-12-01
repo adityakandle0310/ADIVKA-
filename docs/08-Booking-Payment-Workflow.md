@@ -1,6 +1,17 @@
 # ADIVKA — Booking, Inventory, Payment and Refund Workflow
 
-**Document status:** Draft v0.1
+**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)
+
+## Confirmed business decisions (2026-12-01)
+
+These decisions supersede earlier draft assumptions:
+
+- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
+- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
+- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Brand:** ADIVKA is the confirmed product and marketplace brand.
+
 
 ## 1. Core principle
 The backend is authoritative for price, availability, booking status, and payment status. A frontend success screen or redirect must never independently confirm a booking.
@@ -59,3 +70,16 @@ Periodic jobs should compare local payment/booking records with provider records
 
 ## 8. Security
 Verify webhook signatures against the exact raw body as required by the provider. Keep API secrets in server-side secret storage. Never log full credentials, card data, or sensitive payment payloads.
+
+## 9. Confirmation-mode state handling
+
+The property confirmation mode is mandatory configuration: `INSTANT` or `OWNER_APPROVAL`.
+
+- **INSTANT:** After the backend verifies payment and confirms the inventory hold is still valid, transition the booking to `CONFIRMED` and notify guest and owner.
+- **OWNER_APPROVAL:** After payment verification, transition to `PENDING_OWNER_APPROVAL`; notify the owner and start a configured approval deadline. Do not show the guest a confirmed booking at this stage.
+- If the owner approves before the deadline, revalidate inventory and then transition to `CONFIRMED`.
+- If the owner rejects, does not respond before expiry, or inventory cannot be retained, transition to the appropriate rejected/expired state and initiate the configured refund/void process. Reconcile provider webhooks and refunds idempotently.
+- Define and test the payment authorization/capture strategy with the payment provider before enabling owner approval in production. Never capture or retain funds contrary to provider rules or applicable law.
+- Record every transition in an immutable booking event/audit history. The frontend must display the actual backend status.
+
+Suggested statuses (refine before implementation): `PENDING_PAYMENT`, `PENDING_OWNER_APPROVAL`, `CONFIRMED`, `REJECTED`, `EXPIRED`, `CANCELLED`, `REFUND_PENDING`, `REFUNDED`.

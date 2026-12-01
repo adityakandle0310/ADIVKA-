@@ -1,6 +1,17 @@
 # ADIVKA — System Architecture
 
-**Document status:** Draft v0.1
+**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)
+
+## Confirmed business decisions (2026-12-01)
+
+These decisions supersede earlier draft assumptions:
+
+- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
+- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
+- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Brand:** ADIVKA is the confirmed product and marketplace brand.
+
 
 ## 1. Architecture style
 Start with a modular monolith: one Express API organized into well-separated modules. This is simpler to build and deploy than microservices and can later be decomposed if scale and team structure justify it.

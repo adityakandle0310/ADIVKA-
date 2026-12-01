@@ -1,6 +1,17 @@
 # ADIVKA — Testing and Quality Assurance Plan
 
-**Document status:** Draft v0.1
+**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)
+
+## Confirmed business decisions (2026-12-01)
+
+These decisions supersede earlier draft assumptions:
+
+- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
+- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
+- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Brand:** ADIVKA is the confirmed product and marketplace brand.
+
 
 ## 1. Quality goals
 Verify that user workflows work correctly, permissions are enforced, inventory cannot be oversold, payment state is trustworthy, and failures are handled safely.
@@ -77,3 +88,13 @@ Use synthetic guests, owners, properties, rooms, and payment-provider test crede
 
 ## 8. Traceability
 Map every requirement ID in the SRS to one or more test cases and record test result, build version, environment, and defect reference.
+
+## 6. Required tests for confirmed business rules
+
+- A property configured `INSTANT` becomes confirmed only after server-side payment verification and inventory validation.
+- A property configured `OWNER_APPROVAL` remains pending after payment verification until an authorized owner approves.
+- Owner rejection and approval-deadline expiry produce the correct terminal/financial workflow and idempotent refund handling.
+- An owner cannot approve or reject another owner's booking.
+- Changing a property's confirmation mode does not alter existing booking snapshots.
+- Commission is calculated from the configured rule and the rate/basis/amount are snapshotted; later rule changes do not alter historic bookings.
+- Only approved owners can publish properties; India-first launch configuration is used for currency, payment, tax and operational settings.
