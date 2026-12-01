@@ -29,5 +29,4 @@
 - Commission percentage, calculation basis, taxes on commission, and settlement timing.
 - GST/invoice treatment, owner KYC requirements and applicable marketplace obligations.
 - Payment provider account approval and production webhook configuration.
-- Frontend build tool (Express remains backend; it does not replace a React bundler).
 - Maps/geocoding, email/SMS/WhatsApp notification providers and hosting.

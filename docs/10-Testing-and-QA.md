@@ -1,100 +1,564 @@
 # ADIVKA — Testing and Quality Assurance Plan
 
-**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)
+**Document status:** Requirements baseline v1.1
+**Business decisions:** Confirmed 2026-12-01
+**Testing architecture:** Next.js, React, NestJS, PostgreSQL, Prisma, Redis, and approved managed authentication provider
 
-## Confirmed business decisions (2026-12-01)
+## Confirmed Business Decisions
 
 These decisions supersede earlier draft assumptions:
 
-- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
-- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
-- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
-- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support, and compliance planning must be India-focused. International expansion is outside the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their properties subject to ADIVKA policies and administrator oversight.
+- **Booking confirmation:** Both instant confirmation and owner approval are supported. Each property or applicable booking policy must define the confirmation mode, and the backend must enforce it.
+- **Revenue model:** Commission on bookings. Commission rates and calculation bases must be configurable by authorized administrators and snapshotted on each booking. Owner subscription revenue is not part of the initial business model.
 - **Brand:** ADIVKA is the confirmed product and marketplace brand.
 
+## 1. Quality Goals
 
-## 1. Quality goals
-Verify that user workflows work correctly, permissions are enforced, inventory cannot be oversold, payment state is trustworthy, and failures are handled safely.
+The testing strategy must verify that:
 
-## 2. Test levels and tools
-| Level | Suggested tools | Scope |
+1. Guest, owner, administrator, support, and finance workflows operate correctly.
+2. Authentication and authorization controls are enforced on the server.
+3. Property ownership and booking access restrictions cannot be bypassed.
+4. Inventory cannot be oversold during concurrent booking attempts.
+5. Booking confirmation follows the configured confirmation mode.
+6. Payment and refund states are based on verified provider information.
+7. Commission calculations and historical booking snapshots remain correct.
+8. Failures, retries, and duplicate requests are handled safely.
+9. Personal and financial information is protected.
+10. The application performs reliably under expected marketplace workloads.
+
+## 2. Testing Levels and Tools
+
+| Testing level | Suggested tools | Scope |
 |---|---|---|
-| Unit | Jest | Business rules, validators, price calculations, state transitions |
-| API integration | Jest + Supertest | Express routes, auth, database behavior |
-| UI component | React Testing Library | Forms, components, loading/error states |
-| End-to-end | Select a browser automation tool | Guest, owner, and admin journeys |
-| Manual/API | Postman | Exploratory checks and integration verification |
-| Security | Dependency/secret scanners and targeted tests | Vulnerability and configuration checks |
+| Unit testing | Jest or Vitest | Business logic, validators, pricing, state transitions |
+| API integration | Jest or Vitest + Supertest | NestJS controllers, services, guards, database interactions |
+| Database integration | Prisma + PostgreSQL test database | Constraints, relations, transactions, migrations |
+| Frontend component | React Testing Library | Components, forms, loading and error states |
+| Frontend integration | React Testing Library | Next.js page and workflow integration |
+| End-to-end | Playwright | Guest, owner, and administrator journeys |
+| API exploration | Postman or equivalent | Manual API and provider integration verification |
+| Security | Dependency and secret scanners | Vulnerabilities, secrets, configuration, authorization |
+| Performance | Approved load-testing tool | Search, booking, API, and database performance |
 
-## 3. Critical test scenarios
+Tool selection must remain compatible with the approved technology stack.
+
+Use the same supported test framework consistently where practical, without preventing specialized tools for particular testing requirements.
+
+## 3. Unit Testing
+
+Unit tests must cover individual functions and services without requiring the complete application environment.
+
+Required areas:
+
+- Input validation and normalization.
+- Booking eligibility rules.
+- Check-in and check-out date validation.
+- Occupancy and room quantity validation.
+- Price calculations.
+- Tax and fee calculations.
+- Discount and coupon calculations.
+- Commission calculations.
+- Monetary rounding and currency handling.
+- Booking state transitions.
+- Payment and refund state transitions.
+- Owner verification rules.
+- Authorization policies.
+- Approval deadline calculations.
+- Inventory availability calculations.
+- Idempotency behavior.
+
+Tests must cover valid input, invalid input, boundary values, and expected failure cases.
+
+Financial calculations must use precise decimal handling rather than floating-point assumptions.
+
+## 4. API Integration Testing
+
+Use NestJS API integration tests with Supertest and the selected test framework.
+
+Test:
+
+- Request validation and error handling.
+- Authentication and session validation.
+- Authorization guards and resource ownership.
+- Role-based access control.
+- Property creation and management.
+- Owner verification and property publication.
+- Search and availability endpoints.
+- Pricing and coupon validation.
+- Booking creation and cancellation.
+- Owner approval and rejection.
+- Payment order creation.
+- Payment verification.
+- Refund processing.
+- Commission administration.
+- Support and notification endpoints.
+- Administrative reporting.
+- Audit event creation.
+
+Verify that protected endpoints reject unauthenticated users and users without the required permissions.
+
+## 5. Database and Prisma Testing
+
+Use an isolated PostgreSQL test database.
+
+Required tests:
+
+- Prisma model and relation behavior.
+- Foreign-key integrity.
+- Unique constraints.
+- Nullable and required field validation.
+- Database-level check constraints.
+- Booking and payment transaction behavior.
+- Inventory locking and concurrent updates.
+- Multi-night inventory reservation.
+- Transaction rollback on failure.
+- Idempotency record uniqueness.
+- Payment webhook event deduplication.
+- Historical booking snapshot preservation.
+- Migration execution.
+- Migration recovery procedures where practical.
+- Database backup and restoration.
+
+Redis and BullMQ integration tests must verify job creation, retry behavior, failure handling, and idempotent execution.
+
+Do not rely exclusively on mocked database tests for booking or financial correctness.
+
+## 6. Authentication and Authorization Testing
+
 ### Authentication
-- Valid and invalid login.
+
+Test:
+
+- Valid login and logout.
+- Invalid login.
 - Duplicate registration.
-- Password reset token expiry/reuse.
-- Expired, revoked, or malformed credentials.
-- Guest cannot access owner/admin endpoints.
+- Required contact verification.
+- Account recovery.
+- Expired or revoked sessions.
+- Invalid or malformed session credentials.
+- Session invalidation after account suspension.
+- Authentication rate limiting.
+- Provider integration failures.
+
+Password reset and session lifecycle behavior must be tested according to the selected managed authentication provider's supported implementation.
+
+Do not create tests that assume ADIVKA independently issues or manages authentication tokens unless that is explicitly part of the approved integration.
 
 ### Authorization
-- Owner A cannot read or edit Owner B's property.
-- Guest cannot view another guest's booking.
-- Support role cannot perform finance-only actions.
-- Admin action creates an audit record.
 
-### Search and pricing
-- Check-out after check-in.
-- Invalid occupancy and room counts.
-- No inventory for one night in a multi-night stay.
-- Price recalculated server-side when client values are tampered with.
-- Correct taxes, discounts, rounding, and currency.
+Test:
 
-### Booking and payment
-- Successful booking.
+- Guest cannot access owner or administrator endpoints.
+- Owner A cannot view or modify Owner B's property.
+- Owner cannot manage another owner's inventory or rates.
+- Guest cannot access another guest's booking.
+- Owner cannot approve or reject another owner's booking.
+- Support personnel cannot perform finance-only actions.
+- Finance personnel cannot perform unauthorized administrative actions.
+- Ordinary users cannot grant themselves elevated roles.
+- Suspended owners cannot publish or manage restricted resources.
+- Administrator actions generate audit records.
+
+Test authorization at the API/service boundary, not only in the frontend.
+
+## 7. Frontend and Component Testing
+
+Use React Testing Library for UI component and integration tests.
+
+Test:
+
+- Registration and login forms.
+- Property search and filters.
+- Availability display.
+- Pricing and booking summaries.
+- Guest information forms.
+- Payment initiation and status display.
+- Owner property-management screens.
+- Owner booking-approval screens.
+- Administrative dashboards.
+- Loading and empty states.
+- Validation errors.
+- API failure messages.
+- Responsive behavior for supported screen sizes.
+
+Verify that the frontend does not independently decide booking confirmation or payment success.
+
+The interface must display booking and payment states returned by the trusted backend.
+
+## 8. Search, Availability, and Pricing Tests
+
+Test:
+
+- Check-out date must be later than check-in date.
+- Invalid occupancy and room quantities are rejected.
+- Property timezone and date interpretation are consistent.
+- No inventory for one night makes the requested multi-night stay unavailable.
+- Inventory updates are reflected in subsequent availability checks.
+- Price is calculated server-side.
+- Client-submitted prices and discounts cannot override backend calculations.
+- Taxes, fees, discounts, currency, and rounding are calculated correctly.
+- Inactive or invalid rate plans cannot be booked.
+- Coupon validity and usage limits are enforced.
+- Booking snapshots preserve the applicable prices and policies.
+
+## 9. Booking and Inventory Testing
+
+### 9.1 Booking Creation
+
+Test:
+
+- Successful booking creation.
+- Invalid booking request.
+- Missing guest or property information.
 - Inventory exhausted between search and checkout.
-- Concurrent attempts for the final unit.
-- Duplicate booking submission with same idempotency key.
-- Payment failure, delayed webhook, duplicate webhook, invalid signature.
-- Payment success after hold expiry.
-- Refund requested, failed, retried, partially completed, and reconciled.
+- Invalid rate plan.
+- Invalid confirmation mode.
+- Duplicate submission with the same idempotency key.
+- Retry after a temporary failure.
+- Booking expiration.
+- Cancellation and inventory release.
 
-### Owner/admin
-- Property submission and moderation.
+### 9.2 Inventory Concurrency
+
+Test:
+
+- Two guests attempting to reserve the final available unit.
+- Multiple concurrent bookings for the same room type.
+- Concurrent reservations across multiple nights.
+- One night becoming unavailable during a multi-night reservation.
+- Database transaction rollback after an inventory update failure.
+- Duplicate booking requests.
+- Temporary inventory hold expiry.
+- Inventory release after rejection or timeout.
+
+Acceptance requirement: concurrent booking tests must demonstrate that unavailable room units cannot be oversold.
+
+### 9.3 Instant Confirmation
+
+Test:
+
+- Payment verification succeeds and inventory is available.
+- Payment verification succeeds but inventory revalidation fails.
+- Payment verification fails.
+- Payment is delayed.
+- Duplicate successful payment webhook.
+- Browser redirects to success without verified payment.
+- Invalid payment amount or currency.
+
+Acceptance requirement: a booking configured for `INSTANT` becomes confirmed only after successful server-side payment verification and inventory validation.
+
+### 9.4 Owner Approval
+
+Test:
+
+- Booking enters `PENDING_OWNER_APPROVAL`.
+- Payment verification succeeds but the owner has not approved.
+- Authorized owner approves within the configured deadline.
+- Owner rejects the booking.
+- Approval deadline expires.
+- Owner attempts to approve after the deadline.
+- Unauthorized owner attempts to approve or reject.
+- Inventory becomes unavailable before approval.
+- Payment authorization or capture fails.
+- Refund or payment recovery is required.
+
+Acceptance requirement: a booking configured for `OWNER_APPROVAL` remains pending until an authorized owner approves it and all required confirmation checks succeed.
+
+## 10. Payment, Webhook, and Refund Testing
+
+### Payment
+
+Test:
+
+- Successful payment.
+- Failed payment.
+- Pending payment.
+- Delayed payment confirmation.
+- Incorrect amount.
+- Incorrect currency.
+- Invalid payment signature.
+- Duplicate payment attempt.
+- Payment success after inventory hold expiry.
+- Payment-provider outage.
+- Payment reconciliation.
+
+### Webhooks
+
+Test:
+
+- Valid provider signature.
+- Invalid provider signature.
+- Duplicate webhook delivery.
+- Replayed event.
+- Out-of-order events.
+- Delayed webhook.
+- Temporary processing failure.
+- Retry after failure.
+- Duplicate event identifiers.
+- Idempotent state transitions.
+
+### Refunds
+
+Test:
+
+- Successful full refund.
+- Successful partial refund, if supported by the finalized policy.
+- Refund failure.
+- Refund retry.
+- Duplicate refund request.
+- Refund amount exceeding the eligible amount.
+- Multiple refund attempts.
+- Delayed provider refund confirmation.
+- Refund reconciliation.
+- Refund audit record creation.
+
+Acceptance requirement: no duplicate payment, refund, or financial action may result from duplicate requests or provider event deliveries.
+
+## 11. Commission and Financial Testing
+
+Test:
+
+- Commission calculated using the active approved rule.
+- Correct commission calculation basis.
+- Correct currency and decimal precision.
+- Commission rate snapshot.
+- Commission basis snapshot.
+- Commission amount snapshot.
+- Commission rule/version snapshot.
+- Commission rule changed after booking creation.
+- Historical booking retains original commission terms.
+- Unauthorized commission modification is rejected.
+- Payout calculation uses recorded eligible booking data.
+- Financial adjustments are auditable.
+- Unauthorized refund and payout attempts are rejected.
+
+**Additional payout lifecycle tests:**
+
+- Payout creation includes only eligible bookings belonging to the correct owner.
+- Duplicate payout creation requests do not create duplicate settlement records.
+- Duplicate payout adjustment requests do not apply the same financial adjustment more than once.
+- Payout gross, commission, adjustment, and net amounts are calculated consistently.
+- Payout items reference the correct payout, booking, and owner.
+- A booking allocation cannot be settled more than once beyond the permitted settlement amount.
+- Partial settlement behavior follows the finalized settlement policy.
+- Payout approval is restricted to authorized finance roles.
+- Payout execution is rejected unless the required approval conditions are satisfied.
+- Duplicate payout execution requests do not create duplicate transfers.
+- Concurrent payout requests cannot allocate the same eligible booking amount more than permitted.
+- Failed payout execution supports controlled retries without duplicate financial effects.
+- Payout provider references and execution outcomes are recorded correctly.
+- Payout completion and failure events are recorded in the audit history.
+- Payout adjustments require authorization and a documented reason.
+- Adjustment currency and amount validation is enforced.
+- Completed payout records cannot be silently modified or executed again.
+- Owners cannot retrieve another owner's payout, payout items, or adjustments.
+- Unauthorized users cannot create, approve, execute, or adjust payouts.
+- Payout reconciliation identifies differences between internal records and provider records.
+- Refunds, cancellations, and post-settlement adjustments follow the finalized financial policy.
+
+
+
+Acceptance requirement: changing a commission rule must never silently modify commission values on existing bookings.
+
+## 12. Owner and Administrator Testing
+
+Test:
+
+- Owner registration.
+- Owner verification submission.
+- Document upload and access restrictions.
+- Verification approval and rejection.
+- Property creation.
+- Property submission for moderation.
+- Property publication restrictions.
 - Inventory and rate updates.
-- Booking status permissions.
-- Reports restricted to authorized scope.
+- Booking approval and rejection permissions.
+- Owner suspension.
+- Commission administration.
+- Finance and payout permissions.
+- Administrative reporting restrictions.
+- Audit event creation.
 
-## 4. Test data
-Use synthetic guests, owners, properties, rooms, and payment-provider test credentials. Never use real customer payment data in development tests.
+Only approved owners may publish properties or receive eligible payouts.
 
-## 5. Environments
-- Local: developer machine and test database.
-- CI: isolated test database and mocked/sandbox integrations.
-- Staging: production-like configuration with provider test mode.
-- Production: monitored, restricted, backed up.
+## 13. Security Testing
 
-## 6. Release gates
-- All critical tests pass.
-- No unresolved critical/high security findings without formally approved mitigation.
+Include:
+
+- Role and resource-level authorization tests.
+- IDOR tests.
+- Authentication and session security tests.
+- Rate-limit tests.
+- Input validation tests.
+- SQL injection tests.
+- XSS and CSRF tests, where applicable.
+- SSRF tests.
+- Unsafe file upload tests.
+- Webhook signature and replay tests.
+- Secret scanning.
+- Dependency vulnerability scanning.
+- Sensitive-data logging checks.
+- API security header and CORS checks.
+- Database access restrictions.
+- Privileged operation audit checks.
+
+Security tests must follow `docs/09-Security-Requirements.md`.
+
+## 14. Performance and Reliability Testing
+
+Evaluate:
+
+- Property search response time.
+- Availability query performance.
+- Booking API response time.
+- Database query performance.
+- Concurrent booking throughput.
+- Payment webhook processing.
+- Background job processing.
+- Redis availability and retry behavior.
+- External provider timeouts.
+- Database connection limits.
+- Error rates under expected workloads.
+
+Define measurable performance targets before production load testing.
+
+Test recovery from:
+
+- Database connection failure.
+- Redis interruption.
+- Payment-provider timeout.
+- Email delivery failure.
+- Background worker failure.
+- Duplicate job execution.
+- Temporary network interruption.
+
+The application must recover without corrupting booking, payment, or financial state.
+
+## 15. Test Data and Test Environment
+
+### Test Data
+
+Use synthetic data for:
+
+- Guests.
+- Property owners.
+- Administrators.
+- Properties.
+- Room types.
+- Rate plans.
+- Inventory.
+- Bookings.
+- Payments.
+- Refunds.
+- Coupons.
+- Commission rules.
+
+Never use real customer payment credentials or unnecessary personal information in development or automated tests.
+
+Use provider sandbox credentials for payment integration tests.
+
+### Environments
+
+| Environment | Purpose |
+|---|---|
+| Local | Developer testing with local services |
+| CI | Automated tests using isolated test databases and mocked/sandbox integrations |
+| Staging | Production-like configuration with provider test mode |
+| Production | Restricted, monitored, backed-up live environment |
+
+Environment configuration and credentials must remain separate.
+
+## 16. Continuous Integration and Test Automation
+
+GitHub Actions must run the appropriate automated quality checks.
+
+Recommended pipeline:
+
+1. Install dependencies using the approved package manager.
+2. Run formatting and lint checks.
+3. Run TypeScript type checks.
+4. Validate Prisma schema and migrations.
+5. Run unit tests.
+6. Run API and database integration tests.
+7. Run frontend component tests.
+8. Run security and secret scanning.
+9. Build the Next.js frontend and NestJS API.
+10. Run selected end-to-end tests where the environment supports them.
+
+Critical failures must prevent promotion to the next deployment stage.
+
+Test results must be traceable to the corresponding commit and build.
+
+## 17. Release Gates
+
+A release is eligible for approval only when:
+
+- All required critical tests pass.
+- No unresolved critical or high security findings remain without formally approved mitigation.
 - Booking concurrency tests demonstrate no overselling.
-- Payment webhook and reconciliation tests pass.
-- Database backup and recovery procedure is verified.
+- Both confirmation modes pass their critical workflows.
+- Payment verification and webhook tests pass.
+- Refund and reconciliation tests pass.
+- Commission snapshot tests pass.
+- Owner authorization and publication restrictions pass.
+- Database migrations have been validated.
+- Backup and recovery procedures have been verified.
 - Monitoring and alerting are active.
-- Rollback procedure is documented.
+- Deployment and rollback procedures are documented.
+- Required India-specific operational and compliance checks have been reviewed.
 
-## 7. Defect severity
-- Critical: data exposure, unauthorized financial action, double booking, payment integrity failure.
-- High: core booking or owner workflow unavailable.
-- Medium: major feature defect with workaround.
-- Low: cosmetic or minor usability issue.
+## 18. Defect Severity
 
-## 8. Traceability
-Map every requirement ID in the SRS to one or more test cases and record test result, build version, environment, and defect reference.
+| Severity | Definition | Examples |
+|---|---|---|
+| Critical | Data exposure, unauthorized financial action, double booking, payment integrity failure | Unauthorized refund, duplicate charge, cross-user sensitive data exposure |
+| High | Core booking or owner workflow unavailable | Booking confirmation failure, owner cannot manage eligible properties |
+| Medium | Major feature defect with a reasonable workaround | Incorrect non-critical reporting display |
+| Low | Cosmetic or minor usability issue | Minor layout or wording defect |
 
-## 6. Required tests for confirmed business rules
+Critical and high-severity defects must be resolved or receive formally approved mitigation before release.
 
-- A property configured `INSTANT` becomes confirmed only after server-side payment verification and inventory validation.
-- A property configured `OWNER_APPROVAL` remains pending after payment verification until an authorized owner approves.
-- Owner rejection and approval-deadline expiry produce the correct terminal/financial workflow and idempotent refund handling.
-- An owner cannot approve or reject another owner's booking.
-- Changing a property's confirmation mode does not alter existing booking snapshots.
-- Commission is calculated from the configured rule and the rate/basis/amount are snapshotted; later rule changes do not alter historic bookings.
-- Only approved owners can publish properties; India-first launch configuration is used for currency, payment, tax and operational settings.
+## 19. Requirements Traceability
+
+Every requirement ID in the Software Requirements Specification must map to one or more test cases.
+
+Maintain a test record containing:
+
+- Requirement ID.
+- Test case ID.
+- Test description.
+- Expected result.
+- Actual result.
+- Test status.
+- Build or commit reference.
+- Test environment.
+- Execution date.
+- Defect reference, where applicable.
+
+No critical requirement should be considered verified without an associated passing test or documented approval of an alternative verification method.
+
+## 20. Confirmed Business Rule Acceptance Tests
+
+The following rules are mandatory:
+
+1. A property configured as `INSTANT` becomes confirmed only after server-side payment verification and inventory validation.
+2. A property configured as `OWNER_APPROVAL` remains pending after payment verification until an authorized owner approves it.
+3. Owner rejection and approval-deadline expiry follow the correct financial workflow and idempotent refund handling.
+4. An owner cannot approve or reject another owner's booking.
+5. Changing a property's confirmation mode does not alter existing booking snapshots.
+6. Commission is calculated using the configured rule and its rate, basis, amount, currency, and version are snapshotted.
+7. Later commission rule changes do not alter historical bookings.
+8. Only approved owners can publish properties.
+9. India-first configuration is used for currency, payment, tax, and operational workflows.
+10. Payment confirmation cannot rely solely on a browser redirect.
+11. Inventory updates for a multi-night booking must succeed together or roll back.
+12. Duplicate payment or webhook events cannot cause duplicate financial actions.
+
+## 21. Final Quality Principle
+
+ADIVKA is ready for release only when its critical marketplace workflows are verified through automated and integration testing, booking and payment state remain trustworthy under failures and concurrent operations, and security and operational requirements are satisfied.
+
+Testing must validate not only successful workflows but also unauthorized access, duplicate requests, timeouts, partial failures, recovery, and financial consistency.

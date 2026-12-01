@@ -1,179 +1,684 @@
 # ADIVKA Implementation Plan
 
-## Delivery approach
+## 1. Delivery Approach
 
-ADIVKA is delivered as a modular monolith with a Next.js web app, NestJS REST API, PostgreSQL, Redis/BullMQ worker and managed integrations. Each phase ends with a deployable, usable increment. Keep `main` in a working state; use feature branches, code review and automated checks.
+ADIVKA will be developed as a modular monolith using the technology stack defined in `design/technology.md`.
 
-A phase is complete only when its exit criteria are met and its deliverables are deployed to the appropriate environment.
+The system consists of:
 
-## Phase 1 - Foundation and Core
+- Next.js + React frontend.
+- NestJS REST API.
+- PostgreSQL database.
+- Prisma ORM and migrations.
+- Redis for caching and coordination.
+- BullMQ for background processing.
+- Cloudinary for property media.
+- Razorpay for payment processing.
+- Managed authentication/session tooling.
+- Docker Compose for local development.
+- GitHub Actions for CI/CD.
 
-### Objectives
+Development will follow incremental delivery. Each phase must produce a working, tested and documented increment.
 
-Create the development foundation and deliver the minimum end-to-end marketplace: owner listing → guest discovery → booking/inventory hold → payment confirmation → booking visibility and notification.
+### Engineering principles
 
-### Task checklist
+1. Preserve existing Git history and repository structure.
+2. Inspect existing code before creating or replacing application modules.
+3. Follow the approved technology baseline.
+4. Keep business logic in clearly separated modules.
+5. Use database transactions for critical booking and inventory operations.
+6. Never trust frontend payment confirmation.
+7. Maintain idempotency for payment and background-job processing.
+8. Write automated tests continuously.
+9. Keep `main` stable through feature branches and reviewed changes.
+10. Preserve all approved requirements, even when their implementation is scheduled for a later phase.
 
-- [ ] Confirm existing repository structure, stack and current implementation before changing files.
-- [ ] Establish monorepo/project structure for `web`, `api` and `worker` (or document justified alternative).
-- [ ] Add TypeScript configuration, lint/format rules, environment validation and secret-safe `.env.example` files.
-- [ ] Set up Docker Compose for local PostgreSQL and Redis.
-- [ ] Create PostgreSQL schema and migrations for users, owner profiles, properties, room types/inventory, bookings and payments.
-- [ ] Implement authentication, verified contact and `GUEST` / `OWNER` / `ADMIN` roles.
-- [ ] Implement object-level authorization and owner ownership checks.
-- [ ] Implement owner property creation/editing, image upload and admin publish/verification flow.
-- [ ] Implement public property listing/detail and basic date/guest search with pagination.
-- [ ] Implement availability check and transaction-safe inventory hold/expiry.
-- [ ] Implement booking state transitions and owner approval/instant-confirmation policy.
-- [ ] Integrate payment gateway sandbox: server-side order creation, webhook signature verification and idempotent processing.
-- [ ] Implement booking history/status and confirmation notification.
-- [ ] Add basic structured logs, health endpoint and error response format.
-- [ ] Deploy a staging MVP with test credentials and payment sandbox.
+---
 
-### Deliverables
+## 2. Phase 1 — Foundation and Core Marketplace
+
+### Objective
+
+Establish the development environment and implement the minimum functional marketplace covering owner onboarding, property publishing, guest discovery, booking, inventory, payments and booking visibility.
+
+### 2.1 Repository and Development Environment
+
+- [ ] Inspect existing repository structure and existing application code.
+- [ ] Confirm the package manager and supported runtime versions.
+- [ ] Establish or adapt the monorepo structure.
+- [ ] Configure TypeScript.
+- [ ] Configure pnpm and lockfile.
+- [ ] Configure linting and formatting.
+- [ ] Configure environment variable validation.
+- [ ] Create safe `.env.example` files.
+- [ ] Configure Docker Compose.
+- [ ] Start local PostgreSQL and Redis services.
+- [ ] Configure development scripts.
+- [ ] Add initial README and setup instructions.
+- [ ] Configure GitHub Actions for basic linting, type checking and builds.
+
+Suggested structure:
+
+```text
+ADIVKA/
+├── apps/
+│   ├── web/
+│   ├── api/
+│   └── worker/
+├── packages/
+│   ├── shared-types/
+│   ├── validation/
+│   └── config/
+├── prisma/
+├── infrastructure/
+├── docs/
+├── design/
+├── docker-compose.yml
+└── README.md
+```
+
+Adapt the existing repository instead of blindly recreating files.
+
+### 2.2 Database and Data Model
+
+- [ ] Configure PostgreSQL.
+- [ ] Configure Prisma ORM.
+- [ ] Create initial Prisma schema.
+- [ ] Configure repeatable database migrations.
+- [ ] Define relationships and constraints.
+- [ ] Create development seed data.
+- [ ] Implement database transaction conventions.
+
+Core entities:
+
+- User
+- OwnerProfile
+- Property
+- PropertyVerification
+- RoomType
+- InventoryDay
+- RatePlan
+- Booking
+- Payment
+- Refund
+- CommissionRule
+- BookingEvent
+- AuditEvent
+
+Additional entities should be introduced when their corresponding modules are implemented:
+
+- Wishlist
+- Coupon
+- Review
+- Notification
+- SupportTicket
+- Payout
+
+All financial values must use integer minor units, with explicit currency. Timestamps should be stored consistently in UTC, while property-local dates must be handled explicitly.
+
+### 2.3 Authentication and Authorization
+
+- [ ] Integrate managed authentication or an approved session library.
+- [ ] Implement guest, owner and admin roles.
+- [ ] Implement account and contact verification.
+- [ ] Implement secure session handling.
+- [ ] Implement account recovery.
+- [ ] Implement role-based authorization.
+- [ ] Implement resource-level ownership checks.
+- [ ] Protect administrative endpoints.
+- [ ] Test unauthorized access scenarios.
+
+### 2.4 Owner and Property Management
+
+- [ ] Implement owner registration.
+- [ ] Implement owner profile management.
+- [ ] Implement property creation and editing.
+- [ ] Implement room-type management.
+- [ ] Implement amenities and property policies.
+- [ ] Integrate Cloudinary image uploads.
+- [ ] Implement property verification workflow.
+- [ ] Implement admin approval and publication.
+- [ ] Prevent unverified or unpublished properties from appearing publicly.
+- [ ] Maintain audit events for verification and publication decisions.
+
+### 2.5 Guest Discovery and Search
+
+- [ ] Implement public property listing.
+- [ ] Implement property detail pages.
+- [ ] Implement destination-based search.
+- [ ] Implement date and guest-count search.
+- [ ] Implement basic filters and sorting.
+- [ ] Implement pagination.
+- [ ] Add appropriate database indexes.
+- [ ] Display room details, amenities, policies and transparent pricing.
+- [ ] Ensure unpublished properties are excluded from public search.
+
+### 2.6 Booking and Inventory Management
+
+- [ ] Implement availability validation.
+- [ ] Implement server-side price calculation.
+- [ ] Implement transaction-safe inventory holds.
+- [ ] Implement hold expiration.
+- [ ] Implement booking state machine.
+- [ ] Implement instant-confirmation mode.
+- [ ] Implement owner-approval mode.
+- [ ] Implement inventory revalidation before confirmation.
+- [ ] Implement booking history and status visibility.
+- [ ] Record important booking state transitions.
+
+Mandatory booking sequence:
+
+**Instant-confirmation mode**
+
+1. Guest selects property, room, dates and guests.
+2. Backend validates availability and pricing.
+3. Backend creates an expiring inventory hold.
+4. Backend creates a Razorpay order.
+5. Guest completes payment.
+6. Backend verifies payment.
+7. Backend revalidates inventory.
+8. Booking becomes `CONFIRMED`.
+
+**Owner-approval mode**
+
+1. Guest selects property, room, dates and guests.
+2. Backend validates availability and pricing.
+3. Backend creates an expiring inventory hold.
+4. Backend creates a Razorpay order.
+5. Guest completes payment.
+6. Backend verifies payment.
+7. Booking becomes `PENDING_OWNER_APPROVAL`.
+8. Authorized owner approves or rejects within the configured deadline.
+9. On approval, backend revalidates inventory before confirmation.
+10. Rejection, timeout or inventory loss triggers the configured refund/void workflow.
+
+The authorization/capture strategy for owner-approved bookings must be validated with Razorpay and applicable legal requirements. Do not assume unsupported payment-provider behavior.
+
+### 2.7 Payment Integration
+
+- [ ] Configure Razorpay sandbox.
+- [ ] Implement server-side order creation.
+- [ ] Implement payment verification.
+- [ ] Implement webhook signature verification.
+- [ ] Implement idempotency.
+- [ ] Maintain separate booking and payment states.
+- [ ] Record payment events.
+- [ ] Handle failed and duplicate webhook events.
+- [ ] Implement basic payment reconciliation.
+- [ ] Implement refund records and provider references.
+- [ ] Never confirm bookings from browser redirects alone.
+
+### 2.8 Commission Management
+
+- [ ] Implement configurable commission rules.
+- [ ] Record commission rule version.
+- [ ] Define calculation basis.
+- [ ] Calculate applicable commission during booking processing.
+- [ ] Store the applicable commission snapshot per booking.
+- [ ] Record commission amounts and currency.
+- [ ] Audit commission rule changes.
+- [ ] Prevent future rule changes from rewriting historical booking commission.
+
+### 2.9 Wishlist, Notifications and Support
+
+- [ ] Implement guest wishlist creation and removal.
+- [ ] Implement essential booking notifications.
+- [ ] Integrate transactional email provider.
+- [ ] Implement notification job processing.
+- [ ] Implement basic support-ticket creation.
+- [ ] Implement support-ticket status and response handling.
+- [ ] Restrict support access according to assigned roles.
+
+### Phase 1 Deliverables
 
 - Working local development environment.
-- Database schema and repeatable migrations.
-- Guest, owner and admin core flows.
-- End-to-end sandbox booking and payment flow.
-- API documentation for implemented endpoints.
-- Staging deployment and initial README setup instructions.
+- Database schema and migrations.
+- Authentication and authorization.
+- Guest, owner and admin core interfaces.
+- Property creation and verification.
+- Search and property details.
+- Booking and inventory management.
+- Razorpay sandbox integration.
+- Commission snapshot foundation.
+- Wishlist and basic support capability.
+- Essential notifications.
+- Initial automated tests.
+- API documentation.
+- Deployable staging environment.
 
-### Exit criteria (definition of done)
+### Phase 1 Exit Criteria
 
-- [ ] A guest can discover a published property, select dates, create a booking, complete sandbox payment and see the correct booking status.
-- [ ] An owner can create a property and manage inventory/booking requests.
-- [ ] Admin can publish a property and inspect booking/payment records.
-- [ ] Concurrent booking tests demonstrate no overselling for the supported inventory model.
-- [ ] Repeated payment webhook events do not duplicate state changes.
-- [ ] Authorization tests prove users cannot access or modify another user's private resources.
-- [ ] Staging build is reproducible from documented setup.
+- [ ] Guest can discover and book a published property.
+- [ ] Owner can manage properties, rooms and inventory.
+- [ ] Admin can verify and publish properties.
+- [ ] Both booking modes work correctly.
+- [ ] Payment is verified server-side.
+- [ ] Owner-approval bookings remain pending until approval.
+- [ ] Inventory concurrency tests prevent overselling.
+- [ ] Duplicate webhooks do not duplicate financial operations.
+- [ ] Commission snapshots are stored correctly.
+- [ ] Wishlist and support workflows function.
+- [ ] Unauthorized resource access is rejected.
+- [ ] Staging environment is reproducible.
 
-## Phase 2 - Feature Expansion and Hardening
+---
 
-### Objectives
+## 3. Phase 2 — Feature Expansion and Operational Hardening
 
-Add agreed extra features and strengthen security, reliability, API behavior and performance without breaking Phase 1 flows.
+### Objective
 
-### Task checklist
+Improve reliability, operational control, financial workflows, customer support and marketplace functionality.
 
-- [ ] Add Redis-backed rate limiting with endpoint-specific policies for auth, search, booking, payment, reviews and admin.
-- [ ] Add request body limits, pagination maximums, timeouts and database query safeguards.
-- [ ] Standardize input validation and centralized exception/error handling.
-- [ ] Add structured logs, request IDs, Sentry/error monitoring and operational alerts.
-- [ ] Implement background jobs for hold expiry, notification retries and payment reconciliation.
-- [ ] Add refund/cancellation workflow according to approved business policy.
-- [ ] Add reviews for eligible completed bookings and moderation controls.
-- [ ] Improve search filters, sorting, indexes and query performance.
-- [ ] Add verification evidence access control, timestamp and recheck workflow.
-- [ ] Add admin support/dispute actions and audit logging for sensitive changes.
-- [ ] Review CORS, CSRF where applicable, security headers, cookie/session settings and secret handling.
-- [ ] Run dependency/security scans and resolve critical/high findings.
-- [ ] Measure and tune slow endpoints using realistic data.
+### 3.1 Security and API Hardening
 
-### Deliverables
+- [ ] Implement endpoint-specific rate limiting.
+- [ ] Configure Redis-backed rate limiting.
+- [ ] Configure request body limits.
+- [ ] Configure pagination maximums.
+- [ ] Configure API timeouts.
+- [ ] Improve centralized error handling.
+- [ ] Strengthen input validation.
+- [ ] Review CORS and CSRF protections where applicable.
+- [ ] Configure security headers.
+- [ ] Review session and cookie settings.
+- [ ] Implement dependency security scanning.
+- [ ] Resolve critical and high security findings.
 
-- Hardened API and web flows.
-- Rate-limit and security configuration documented.
-- Background worker and retry policies.
-- Refund/reconciliation and selected Phase 2 features.
-- Monitoring dashboard/alerts and performance findings.
+### 3.2 Background Processing
 
-### Exit criteria (definition of done)
+- [ ] Implement BullMQ worker.
+- [ ] Implement inventory-hold expiration jobs.
+- [ ] Implement notification retry jobs.
+- [ ] Implement payment reconciliation jobs.
+- [ ] Implement refund-processing jobs.
+- [ ] Implement authorized payout execution jobs with idempotency and safe retry handling.
+- [ ] Implement payout provider reconciliation jobs and record discrepancies for authorized review.
+- [ ] Implement failed-job handling.
+- [ ] Configure retry and backoff policies.
+- [ ] Implement operational visibility for failed jobs.
+- [ ] Ensure repeated jobs are safe and idempotent.
 
-- [ ] Limits return `429` consistently and do not depend solely on in-memory counters.
-- [ ] Invalid input, unauthorized access and external-provider failures return safe, predictable responses.
-- [ ] Background jobs retry safely and are idempotent where needed.
-- [ ] No critical/high security findings remain unresolved without documented risk acceptance.
-- [ ] Core booking/payment flow remains functional in staging after hardening.
-- [ ] Performance baseline and identified bottlenecks are documented.
+### 3.3 Payment and Financial Operations
 
-## Phase 3 - Testing and Quality
+- [ ] Expand payment reconciliation.
+- [ ] Implement approved cancellation and refund workflows.
+- [ ] Handle provider failures and delayed webhook events.
+- [ ] Implement refund status tracking.
+- [ ] Implement owner payout records and workflow.
+- [ ] Implement settlement reporting.
+- [ ] Expand commission reporting.
+- [ ] Implement financial audit trails.
+- [ ] Validate India-specific tax, KYC and payout requirements.
 
-### Objectives
+Payout functionality must not be activated in production until provider, compliance and settlement requirements are validated.
 
-Establish automated confidence in business logic, integrations and user journeys; prepare controlled production release.
+### 3.4 Guest Experience Expansion
 
-### Task checklist
+- [ ] Improve search filters and sorting.
+- [ ] Improve search performance.
+- [ ] Expand wishlist experience.
+- [ ] Implement reviews for eligible completed bookings.
+- [ ] Implement review moderation.
+- [ ] Improve notification preferences.
+- [ ] Expand booking cancellation visibility.
+- [ ] Improve support and dispute handling.
 
-- [ ] Write unit tests for pricing, availability, booking state transitions, permissions and payment state handling.
-- [ ] Write integration tests against a test PostgreSQL database for transactions, constraints and inventory concurrency.
-- [ ] Test Redis rate limiting and background job retries.
-- [ ] Test payment webhook signature failures, duplicate events, out-of-order events and reconciliation cases.
-- [ ] Write Playwright end-to-end tests for guest, owner and admin critical flows.
-- [ ] Add test fixtures and deterministic test data; never use real production payment credentials in CI.
-- [ ] Set up GitHub Actions for lint, type-check, unit/integration tests, build and dependency/security checks.
-- [ ] Set a coverage target of at least 80% for critical backend business logic; prioritize meaningful branch/behavior coverage over a global vanity percentage.
-- [ ] Add load tests for search and booking endpoints using realistic concurrency and inventory.
-- [ ] Fix bugs, remove duplication and profile slow queries/API paths.
-- [ ] Test backup restore and document recovery steps.
-- [ ] Perform a release checklist and security review.
+### 3.5 Owner Experience Expansion
 
-### Deliverables
+- [ ] Implement booking and occupancy analytics.
+- [ ] Implement revenue summaries.
+- [ ] Improve inventory management.
+- [ ] Improve pricing management.
+- [ ] Implement owner payout visibility.
+- [ ] Implement verification recheck workflows.
+- [ ] Implement owner booking performance reports.
 
-- Automated unit, integration and end-to-end test suites.
-- CI pipeline required for pull requests.
-- Coverage report for critical modules.
-- Load-test and performance report.
-- Release candidate with known issues documented.
+### 3.6 Admin and Operations Expansion
 
-### Exit criteria (definition of done)
+- [ ] Implement advanced support/dispute management.
+- [ ] Implement expanded financial reports.
+- [ ] Improve commission configuration controls.
+- [ ] Implement promotion and coupon management.
+- [ ] Improve moderation tools.
+- [ ] Improve audit-event inspection.
+- [ ] Implement operational dashboards.
+- [ ] Implement verification evidence access controls.
 
-- [ ] CI passes on the release candidate.
-- [ ] Critical backend business logic meets the 80% coverage target; exceptions are documented with rationale.
-- [ ] Critical user journeys pass end-to-end tests.
-- [ ] Load test meets the agreed latency/error-rate target for the initial launch workload.
-- [ ] No open release-blocking defects or critical/high security findings.
-- [ ] Backup restoration has been successfully demonstrated.
+### 3.7 Monitoring and Reliability
 
-## Phase 4 - Iteration and Release
+- [ ] Integrate Sentry.
+- [ ] Implement structured logs.
+- [ ] Implement request and correlation IDs.
+- [ ] Implement health checks.
+- [ ] Configure operational alerts.
+- [ ] Monitor API and database performance.
+- [ ] Measure background-job failures.
+- [ ] Test database backup and restoration.
+- [ ] Document incident-response procedures.
 
-### Objectives
+### Phase 2 Deliverables
 
-Release a controlled pilot, learn from actual guest/owner behavior and continuously refine the product until the project goals in `project.md` are met.
+- Hardened API and web application.
+- Operational background worker.
+- Improved payment reconciliation and refunds.
+- Expanded owner and admin reporting.
+- Support and dispute workflows.
+- Review and moderation functionality.
+- Monitoring and alerting.
+- Security assessment.
+- Backup and recovery procedures.
 
-### Task checklist
+### Phase 2 Exit Criteria
 
-- [ ] Complete README, local setup guide, user/owner usage guide and API documentation.
-- [ ] Complete privacy, terms, cancellation/refund and owner policy content with appropriate professional review.
-- [ ] Configure production domain, TLS, secrets, backups, monitoring, alerts and access controls.
-- [ ] Verify production payment settings and webhook URLs with the payment provider.
-- [ ] Run smoke tests and a small internal booking before public pilot.
-- [ ] Launch to a limited inventory/region and defined cohort.
-- [ ] Collect guest and owner feedback and track metrics defined in `project.md`.
-- [ ] Review booking failures, listing mismatch, check-in denial, support costs and owner response times weekly during pilot.
-- [ ] Prioritize improvements by user impact, reliability, cost and evidence—not feature volume.
-- [ ] Repeat: feedback → issue/metric → change → tests → staged deploy → review.
-- [ ] Expand region/inventory only when operational capacity and unit economics support it.
+- [ ] Background jobs retry safely.
+- [ ] Provider failures do not corrupt booking state.
+- [ ] Refund and reconciliation workflows are tested.
+- [ ] Rate limiting works across API instances.
+- [ ] Owner and admin access controls are verified.
+- [ ] Financial records are auditable.
+- [ ] Critical/high security findings are resolved or formally risk-accepted.
+- [ ] Core booking functionality remains stable.
 
-### Deliverables
+---
 
-- Production pilot release.
-- Complete user, owner, setup and API documentation.
-- Operational runbook, rollback and incident response notes.
-- Pilot metrics report and prioritized iteration backlog.
-- Release notes for each improvement cycle.
+## 4. Phase 3 — Testing and Quality Assurance
 
-### Exit criteria (definition of done)
+### Objective
 
-- [ ] Production smoke tests pass and the team can deploy/rollback safely.
-- [ ] Support and incident escalation responsibilities are assigned.
-- [ ] Pilot metrics are collected with a defined baseline and review cadence.
-- [ ] Product goals in `project.md` are either met or explicitly revised based on evidence.
-- [ ] Known limitations, open risks and next iteration are documented.
+Establish confidence in application correctness, business rules, security, performance and production readiness.
 
-## Assumptions and open questions
+Testing must begin during Phase 1 and continue throughout development. Phase 3 consolidates and expands the complete quality programme.
 
-- [ ] Confirm the actual repository and inspect existing code before applying this plan.
-- [ ] Confirm team size, owner for each module and realistic milestone dates.
-- [ ] Confirm MVP launch geography, inventory type and first customer segment.
-- [ ] Confirm booking approval/payment timing, hold expiry and cancellation/refund rules.
-- [ ] Confirm numeric load-test targets (concurrent users, requests per second, p95 latency and acceptable error rate).
-- [ ] Confirm production hosting providers, budget and payment-provider account readiness.
-- [ ] Confirm release approval, support hours and incident-response owner.
+### 4.1 Unit Testing
 
-## 6.1 Required engineering sequence and release safeguards
+- [ ] Test pricing calculations.
+- [ ] Test availability calculations.
+- [ ] Test inventory-hold logic.
+- [ ] Test booking state transitions.
+- [ ] Test payment state transitions.
+- [ ] Test refund calculations and states.
+- [ ] Test commission calculations.
+- [ ] Test authorization policies.
+- [ ] Test owner-approval deadlines.
+- [ ] Test notification and job logic.
 
-Implement in dependency order: repository/Docker Compose/config/logging/health/CI; PostgreSQL and Prisma migrations; authentication and role/object authorization; property/room/inventory management and verification; search/pagination/indexes; transactional booking state machine and hold-expiry worker; Razorpay sandbox orders, signature verification, idempotency, refunds and reconciliation; BullMQ notifications/retries; then security, restore, load, staging smoke and rollback drills.
+### 4.2 Integration Testing
 
-Do not mark booking/payment complete until concurrent booking attempts, duplicate/out-of-order webhooks, payment after hold expiry, failed notification, repeated expiry jobs and reconciliation discrepancies have regression tests.
+- [ ] Test PostgreSQL transactions.
+- [ ] Test Prisma database constraints.
+- [ ] Test concurrent booking attempts.
+- [ ] Test inventory-hold expiration.
+- [ ] Test Redis integration.
+- [ ] Test BullMQ job retries.
+- [ ] Test payment-provider integration in sandbox.
+- [ ] Test Cloudinary integration.
+- [ ] Test authentication and authorization boundaries.
+
+### 4.3 Booking and Payment Scenario Testing
+
+- [ ] Successful instant booking.
+- [ ] Successful owner-approval booking.
+- [ ] Owner approves booking.
+- [ ] Owner rejects booking.
+- [ ] Owner approval deadline expires.
+- [ ] Inventory becomes unavailable before approval.
+- [ ] Payment succeeds after inventory hold expires.
+- [ ] Payment fails.
+- [ ] Duplicate webhook arrives.
+- [ ] Webhooks arrive out of order.
+- [ ] Invalid webhook signature.
+- [ ] Refund succeeds.
+- [ ] Refund fails or remains pending.
+- [ ] Reconciliation detects a discrepancy.
+- [ ] Notification delivery fails.
+- [ ] Hold-expiration job executes more than once.
+
+### 4.4 Financial Testing
+
+- [ ] Verify commission calculation.
+- [ ] Verify commission snapshot immutability.
+- [ ] Verify commission rule version.
+- [ ] Verify refund financial records.
+- [ ] Verify payout and settlement records.
+- [ ] Verify financial report authorization.
+- [ ] Verify currency and minor-unit calculations.
+
+### 4.5 End-to-End Testing
+
+Use Playwright for critical journeys:
+
+- [ ] Guest registration and login.
+- [ ] Guest property search.
+- [ ] Property detail and availability.
+- [ ] Wishlist operations.
+- [ ] Guest booking and payment.
+- [ ] Owner property creation.
+- [ ] Owner booking approval.
+- [ ] Admin property verification.
+- [ ] Support-ticket creation and handling.
+- [ ] Admin financial and operational views.
+
+### 4.6 Performance and Security Testing
+
+- [ ] Load-test search endpoints.
+- [ ] Load-test booking endpoints.
+- [ ] Measure database query performance.
+- [ ] Test realistic booking concurrency.
+- [ ] Test API rate limiting.
+- [ ] Test access-control boundaries.
+- [ ] Test upload restrictions.
+- [ ] Test webhook security.
+- [ ] Test backup restoration.
+- [ ] Conduct security review.
+
+### 4.7 CI/CD
+
+Configure GitHub Actions to run:
+
+- [ ] Lint checks.
+- [ ] Type checks.
+- [ ] Unit tests.
+- [ ] Integration tests.
+- [ ] Application builds.
+- [ ] Dependency/security checks.
+- [ ] Required pull-request checks.
+
+Target at least 80% coverage for critical backend business logic, with exceptions documented. Meaningful behavior and branch coverage are more important than a global coverage number.
+
+### Phase 3 Deliverables
+
+- Unit and integration test suites.
+- End-to-end test suites.
+- CI pipeline.
+- Security assessment.
+- Performance report.
+- Backup restoration evidence.
+- Release candidate.
+- Known-issues report.
+
+### Phase 3 Exit Criteria
+
+- [ ] CI passes.
+- [ ] Critical user journeys pass.
+- [ ] Critical backend business logic meets the agreed coverage target.
+- [ ] No release-blocking defects remain.
+- [ ] No unresolved critical/high security findings remain without documented risk acceptance.
+- [ ] Load-test targets are met.
+- [ ] Backup restoration is demonstrated.
+- [ ] Release candidate is documented.
+
+---
+
+## 5. Phase 4 — Deployment, Pilot and Iteration
+
+### Objective
+
+Release ADIVKA to a controlled pilot, collect real-world feedback, and improve the platform based on measured evidence.
+
+### 5.1 Production Preparation
+
+- [ ] Finalize README and development setup documentation.
+- [ ] Finalize API documentation.
+- [ ] Prepare guest and owner usage documentation.
+- [ ] Prepare privacy policy and terms.
+- [ ] Finalize cancellation and refund policies.
+- [ ] Complete owner policy documentation.
+- [ ] Obtain appropriate legal and compliance review.
+- [ ] Configure production domain and TLS.
+- [ ] Configure production secrets.
+- [ ] Configure production PostgreSQL and Redis.
+- [ ] Configure backups and restoration procedures.
+- [ ] Configure monitoring and alerts.
+- [ ] Configure production payment-provider settings.
+- [ ] Verify production webhook URLs.
+- [ ] Prepare rollback procedures.
+
+### 5.2 Controlled Pilot
+
+- [ ] Select initial launch geography.
+- [ ] Select pilot property owners.
+- [ ] Verify initial property inventory.
+- [ ] Configure support and incident escalation.
+- [ ] Run internal booking tests.
+- [ ] Run production smoke tests.
+- [ ] Release to a limited guest cohort.
+- [ ] Monitor payment and booking failures.
+- [ ] Monitor owner response times.
+- [ ] Monitor listing accuracy and support issues.
+- [ ] Collect guest and owner feedback.
+
+### 5.3 Continuous Improvement
+
+- [ ] Review booking conversion.
+- [ ] Review payment success/failure rates.
+- [ ] Review owner response times.
+- [ ] Review cancellations and refunds.
+- [ ] Review listing mismatch reports.
+- [ ] Review support costs.
+- [ ] Review guest retention.
+- [ ] Review owner retention.
+- [ ] Review contribution margin per booking.
+- [ ] Prioritize improvements based on evidence.
+- [ ] Test every improvement before deployment.
+- [ ] Expand inventory or geography only when operational capacity supports it.
+
+### Phase 4 Deliverables
+
+- Production pilot.
+- Deployment and rollback runbook.
+- Support and incident-response procedures.
+- Complete documentation.
+- Pilot performance report.
+- Prioritized improvement backlog.
+
+### Phase 4 Exit Criteria
+
+- [ ] Production smoke tests pass.
+- [ ] Deployment and rollback procedures work.
+- [ ] Support responsibilities are assigned.
+- [ ] Pilot metrics are collected.
+- [ ] Known risks and limitations are documented.
+- [ ] Product goals are evaluated using real evidence.
+
+---
+
+## 6. Required Engineering Sequence
+
+Follow this dependency order while adapting to the actual repository:
+
+1. Inspect repository and existing application.
+2. Configure runtime, pnpm, TypeScript and Docker Compose.
+3. Configure PostgreSQL, Redis and environment validation.
+4. Configure Prisma schema and migrations.
+5. Implement authentication and authorization.
+6. Implement owner and property management.
+7. Implement room types, pricing and inventory.
+8. Implement search and property discovery.
+9. Implement booking state machine and inventory holds.
+10. Implement Razorpay sandbox integration.
+11. Implement payment verification and webhook idempotency.
+12. Implement instant and owner-approval workflows.
+13. Implement commission snapshots.
+14. Implement wishlist and essential support.
+15. Implement notifications and background jobs.
+16. Implement owner and admin reporting.
+17. Expand refunds, payouts and reconciliation.
+18. Complete testing, security and performance hardening.
+19. Deploy staging and validate production readiness.
+20. Launch a controlled pilot.
+
+This sequence expresses dependencies, not permission to postpone tests, security, or documentation until the end.
+
+---
+
+## 7. Definition of Done for Every Feature
+
+A feature is complete only when:
+
+- [ ] Requirements are identified and understood.
+- [ ] Backend implementation is complete.
+- [ ] Frontend integration is complete where applicable.
+- [ ] Database changes include migrations.
+- [ ] Authorization rules are implemented.
+- [ ] Input validation is implemented.
+- [ ] Relevant unit and integration tests pass.
+- [ ] API documentation is updated.
+- [ ] Errors are handled safely.
+- [ ] Audit requirements are satisfied.
+- [ ] Code passes linting and type checks.
+- [ ] Changes are reviewed and documented.
+
+Financial, booking, verification and administrative features require additional negative-path and audit testing.
+
+---
+
+## 8. Repository and Git Workflow
+
+- Work on a dedicated feature branch for each significant task.
+- Keep commits focused and meaningful.
+- Do not overwrite existing work without reviewing it.
+- Run tests and checks before merging.
+- Review Git diffs before staging.
+- Never force-push to shared `main`.
+- Preserve existing repository history.
+- Keep secrets and real payment credentials out of Git.
+- Merge only after the required checks pass.
+
+---
+
+## 9. Assumptions and Open Decisions
+
+- [ ] Confirm existing application structure and implementation.
+- [ ] Confirm team size and task ownership.
+- [ ] Confirm milestone dates after repository inspection.
+- [ ] Confirm initial launch geography.
+- [ ] Confirm property categories.
+- [ ] Confirm booking hold duration.
+- [ ] Confirm owner-approval deadline.
+- [ ] Confirm payment authorization/capture strategy with Razorpay.
+- [ ] Confirm cancellation and refund rules.
+- [ ] Confirm commission percentage and calculation basis.
+- [ ] Confirm tax, KYC and payout requirements.
+- [ ] Confirm production hosting and infrastructure budget.
+- [ ] Confirm performance targets and expected initial workload.
+- [ ] Confirm support operating hours and incident ownership.
+
+---
+
+## 10. Final Implementation Direction
+
+ADIVKA will be implemented using the technology stack specified in `design/technology.md`.
+
+The project will prioritize:
+
+1. Correct booking and inventory behavior.
+2. Secure and verifiable payment processing.
+3. Owner and property trust.
+4. Transparent pricing and commission handling.
+5. Reliable customer and owner experiences.
+6. Administrative and financial control.
+7. Automated testing and operational reliability.
+
+The four implementation phases provide a delivery roadmap. All approved business and functional requirements remain traceable, even when individual capabilities are scheduled for later phases.
+
+No technology change or business-rule change should be introduced without an explicit documented decision.

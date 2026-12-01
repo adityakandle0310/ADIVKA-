@@ -6,85 +6,241 @@
 
 These decisions supersede earlier draft assumptions:
 
-- **Launch market:** India first. The initial product, operational workflows, currency, tax configuration, payment methods, support and compliance planning must be India-focused. International expansion is out of the initial launch scope.
-- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their own properties subject to ADIVKA policies and admin oversight.
-- **Booking confirmation:** Both modes are supported. Each property (or its applicable rate/booking policy) must be configured as either instant confirmation or owner approval. The backend must enforce the selected mode.
-- **Revenue model:** Commission on bookings. Commission rate and calculation basis must be configurable by an authorized admin and snapshotted on each booking. No owner subscription revenue is in the initial business model.
+- **Launch market:** India first. Initial operations, currency, taxes, payment methods, support, and compliance planning must be India-focused. International expansion is outside the initial launch scope.
+- **Marketplace model:** Multi-owner marketplace. Independent property owners can register, undergo verification, and manage their properties subject to ADIVKA policies and admin oversight.
+- **Booking confirmation:** Both `INSTANT` and `OWNER_APPROVAL` modes are supported. The applicable property or booking policy determines the mode, and the backend enforces it.
+- **Revenue model:** Commission on bookings. Authorized admins configure commission rates and calculation bases. The applicable commission terms are snapshotted on each booking. Owner subscription revenue is not part of the initial business model.
 - **Brand:** ADIVKA is the confirmed product and marketplace brand.
 
-
 ## 1. Guest use cases
+
 ### UC-G01 — Register and sign in
-**Actor:** Guest  
-**Precondition:** Guest has access to the application.  
-**Main flow:** Enter required details → validate input → create account → verify contact when enabled → sign in.  
-**Alternates:** Duplicate email/phone, invalid input, weak password, verification expired.  
+
+**Actor:** Guest
+
+**Precondition:** Guest has access to the application.
+
+**Main flow:** Enter required details → validate input → create account through the approved authentication system → complete applicable contact verification → sign in.
+
+**Alternates:** Duplicate email/phone, invalid input, failed verification, expired verification, or authentication failure.
+
 **Result:** Account is created or a clear actionable error is shown.
 
 ### UC-G02 — Search accommodation
-**Actor:** Guest  
-**Main flow:** Enter destination, dates, guests and rooms → submit → server validates criteria → results are shown with filters and sorting.  
-**Alternates:** Invalid dates, no results, unavailable destination.  
-**Result:** Search results accurately reflect the requested criteria at search time.
+
+**Actor:** Guest
+
+**Main flow:** Enter destination, dates, guests, and rooms → submit search → server validates criteria → display available results with filters and sorting.
+
+**Alternates:** Invalid dates, no results, unavailable destination, or search service failure.
+
+**Result:** Search results reflect the requested criteria at search time. Availability and price must be revalidated before booking.
 
 ### UC-G03 — View property and choose room
-Guest opens a property → reviews photos, location, amenities, policies and price → selects room/rate → proceeds to checkout. Price and availability are revalidated before booking.
+
+Guest opens a property → reviews photos, location, amenities, policies, room types, rate plans, and price → selects a suitable room and rate → proceeds to checkout.
+
+Price, occupancy, taxes, discounts, and availability are revalidated by the backend before booking.
 
 ### UC-G04 — Book and pay
-Guest confirms traveller details → backend recalculates price → backend creates an expiring inventory hold → backend creates provider order → guest completes payment → backend verifies signature/webhook → booking becomes confirmed only after all required checks pass → guest receives confirmation.
+
+Guest enters traveller details → backend recalculates the booking price → backend creates a time-limited inventory hold → backend creates the payment order through the configured provider → guest completes payment → backend verifies payment and processes provider events.
+
+The final booking outcome depends on the configured confirmation mode:
+
+- **INSTANT:** After successful server-side payment verification and inventory validation, the backend transitions the booking to `CONFIRMED`.
+- **OWNER_APPROVAL:** After payment verification, the booking enters `PENDING_OWNER_APPROVAL`. The owner receives a booking request and must respond within the configured deadline. Approval requires inventory revalidation before confirmation.
+- **Rejection or expiry:** If the owner rejects, the deadline expires, or inventory cannot be retained, the booking moves to the appropriate rejected or expired outcome. The configured refund or payment-void process is initiated.
+
+The guest must see the actual backend booking status. A frontend redirect or payment success screen alone must never confirm a booking.
 
 ### UC-G05 — View or cancel booking
-Guest opens booking history → views status and policy → requests cancellation if eligible → server calculates cancellation/refund → booking and refund states are updated and communicated.
+
+Guest opens booking history → views booking details, status, and applicable cancellation policy → requests cancellation if eligible → backend evaluates the stored policy snapshot → booking and refund states are updated independently → guest receives status updates.
 
 ### UC-G06 — Review a stay
-Guest selects an eligible completed booking → submits rating and text → moderation rules run → review is published or queued for moderation.
+
+Guest selects an eligible completed booking → submits a rating and written review → moderation rules are applied → review is published or queued for moderation.
+
+Only eligible bookings may generate reviews.
+
+### UC-G07 — Manage wishlist
+
+Guest adds or removes eligible properties from a personal wishlist → views saved properties → opens a saved property to check current availability and pricing.
+
+Wishlist information must be accessible only to the authorized account.
+
+### UC-G08 — Apply coupons and promotions
+
+Guest enters or selects an available coupon → backend validates its eligibility, effective dates, usage limits, applicable property or booking conditions, and discount rules → eligible discount is included in the server-calculated booking price.
+
+Invalid, expired, exhausted, or ineligible coupons must produce a clear response.
+
+### UC-G09 — Contact support
+
+Guest creates a support request related to a booking, payment, property, or general issue → provides the required details → views support status and responses.
+
+Sensitive payment credentials must not be collected or stored in support messages.
 
 ## 2. Owner use cases
-- UC-O01: Submit owner profile and verification details.
-- UC-O02: Create a property with address, coordinates, policies, amenities, and media.
-- UC-O03: Create room types, occupancy limits, and rate plans.
-- UC-O04: Update availability and prices for date ranges.
-- UC-O05: View incoming and confirmed bookings.
-- UC-O06: Process permitted booking requests/cancellations.
-- UC-O07: View occupancy, revenue, commissions, and payout statements.
 
-Owner access must be scoped to resources the owner is authorized to manage.
+- **UC-O01:** Submit owner profile and required verification details.
+- **UC-O02:** Create a property with address, coordinates, policies, amenities, and media.
+- **UC-O03:** Create and manage room types, occupancy limits, and rate plans.
+- **UC-O04:** Update availability, inventory, and prices for date ranges.
+- **UC-O05:** View incoming, pending, confirmed, rejected, and cancelled bookings according to authorization.
+- **UC-O06:** Approve or reject booking requests when the applicable confirmation mode is `OWNER_APPROVAL`.
+- **UC-O07:** Process permitted cancellation requests according to the applicable policy and permissions.
+- **UC-O08:** View occupancy, booking revenue, commission deductions, and payout statements.
+- **UC-O09:** Manage property information, photos, amenities, and listing status subject to approval and platform rules.
+
+Owner access must be restricted to properties and resources the authenticated owner is authorized to manage.
+
+Unverified or unapproved owners must not publish properties.
 
 ## 3. Admin use cases
-- UC-A01: Review and approve/reject property submissions.
-- UC-A02: Suspend accounts or listings with a recorded reason.
-- UC-A03: Search bookings and inspect event history.
-- UC-A04: Review payment/refund exceptions and initiate permitted actions.
-- UC-A05: Moderate reviews and resolve support tickets.
-- UC-A06: Configure commissions/promotions with effective dates and audit records.
-- UC-A07: Export reports subject to permissions and privacy controls.
 
-## 4. Booking state model
-Suggested states:
+- **UC-A01:** Review and approve or reject owner verification submissions.
+- **UC-A02:** Review and approve or reject property submissions.
+- **UC-A03:** Suspend accounts or listings with a recorded reason and audit event.
+- **UC-A04:** Search bookings and inspect booking, payment, refund, and audit history.
+- **UC-A05:** Review payment and refund exceptions and initiate permitted actions.
+- **UC-A06:** Configure commission rates and calculation bases with effective dates and audit records.
+- **UC-A07:** Configure permitted promotions and coupon rules.
+- **UC-A08:** Moderate reviews and resolve support tickets.
+- **UC-A09:** Review owner financial statements and permitted payout information.
+- **UC-A10:** Export reports subject to authorization and privacy controls.
+
+Administrative actions must be permission-controlled and auditable.
+
+## 4. Booking, payment, refund, and inventory state handling
+
+These are separate state models. A booking status must not be used as a substitute for payment, refund, or inventory-hold status.
+
+### 4.1 Booking states
+
+Suggested booking states:
+
 - `DRAFT`
-- `INVENTORY_HELD`
-- `PAYMENT_PENDING`
+- `PENDING_PAYMENT`
+- `PENDING_OWNER_APPROVAL`
 - `CONFIRMED`
-- `PAYMENT_FAILED`
-- `HOLD_EXPIRED`
+- `REJECTED`
+- `EXPIRED`
 - `CANCEL_REQUESTED`
 - `CANCELLED`
+
+The exact transition rules must be documented and enforced by the backend.
+
+### 4.2 Payment states
+
+Suggested payment states:
+
+- `CREATED`
+- `PENDING`
+- `AUTHORIZED`
+- `CAPTURED`
+- `FAILED`
+- `DISPUTED`
+- `RECONCILIATION_REQUIRED`
+
+Provider-specific events must be mapped to internal payment states. Events may arrive late, repeatedly, or out of order.
+
+### 4.3 Refund states
+
+Suggested refund states:
+
 - `REFUND_PENDING`
 - `PARTIALLY_REFUNDED`
 - `REFUNDED`
-- `PAYMENT_REVIEW_REQUIRED`
+- `REFUND_FAILED`
 
-Allowed transitions must be explicitly implemented. Do not permit arbitrary client-supplied state changes. Store timestamps and actor/reason for each transition.
+Refund status must be updated from verified provider responses or events. An accepted refund request does not mean the refund is complete.
 
-## 5. Core validation rules
+### 4.4 Inventory-hold states
+
+Suggested inventory-hold states:
+
+- `ACTIVE`
+- `CONSUMED`
+- `RELEASED`
+- `EXPIRED`
+
+Each hold must have an expiry timestamp. Hold creation, consumption, release, and expiry must be safe under retries and concurrent requests.
+
+### 4.5 State transition requirements
+
+- Only authorized backend operations may change states.
+- Do not permit arbitrary client-supplied state changes.
+- Store timestamps, actor, reason, and relevant event details for transitions.
+- Preserve booking, payment, refund, and inventory history.
+- Use idempotency controls for repeated requests and provider events.
+- Do not confirm a booking from a frontend callback or redirect alone.
+
+## 5. Core validation and business rules
+
 - Check-out must be later than check-in.
+- Dates must be validated using the applicable property-local calendar rules.
 - Occupancy cannot exceed room-type limits.
 - Inventory must be available for every night in the requested stay.
-- Price, taxes, discounts, and commission are calculated on the server.
+- Multi-night inventory allocation must succeed for all requested nights or fail safely.
+- Price, taxes, discounts, and commission must be calculated on the server.
 - Currency and rounding rules must be consistent.
 - Booking requests must use idempotency keys to avoid duplicate submissions.
-- Webhook event IDs and provider payment/order IDs must be deduplicated.
-- A cancellation refund must not exceed the captured amount minus prior refunds.
+- Provider webhook event IDs and payment/order IDs must be deduplicated.
+- A cancellation refund must not exceed the captured amount minus previous refunds.
+- Commission terms must be snapshotted at booking time.
+- Changes to future commission rules must not rewrite historical booking calculations.
+- Only verified and approved owners may publish properties.
+- Owner and admin actions must enforce resource-level authorization.
+- Payment and refund operations must be reconciled with provider records where supported.
 
-## 6. Definition of done for a feature
-A feature is done when UI, API, validation, authorization, persistence, loading/error/empty states, automated tests, and relevant documentation are complete.
+## 6. Security and authorization requirements
+
+- Authentication must use the approved managed authentication/session approach.
+- APIs must enforce role-based and resource-level authorization.
+- Guests may access only their own account, bookings, wishlist, and support information.
+- Owners may manage only their authorized properties and related records.
+- Admin privileges must be restricted to authorized administrative roles.
+- Sensitive information must not appear in application logs or error responses.
+- Payment verification and webhook processing must be server-side.
+- Uploaded property media must follow file type, size, and access controls.
+- All sensitive administrative and financial operations must generate appropriate audit records.
+
+## 7. Definition of done for a feature
+
+A feature is complete when all applicable items below are satisfied:
+
+1. User interface and user flow are implemented.
+2. API endpoints and contracts are implemented and documented.
+3. Input validation and business rules are enforced on the backend.
+4. Authentication, authorization, and resource ownership checks are implemented.
+5. Database persistence and required constraints are implemented.
+6. Loading, success, error, and empty states are handled.
+7. Automated tests cover normal, failure, boundary, and authorization scenarios.
+8. Relevant documentation is updated.
+9. Logging, monitoring, and audit requirements are addressed.
+10. Critical booking, payment, inventory, and refund behavior is verified through integration and end-to-end tests.
+
+## 8. Technology alignment
+
+Functional requirements must be implemented using the approved stack documented in `design/technology.md`.
+
+The functional requirements do not authorize replacing the approved frontend, backend, database, ORM, queue, payment, authentication, or testing technologies.
+
+Implementation must follow the approved modular-monolith architecture and preserve the booking, inventory, payment, refund, and commission rules defined in the requirements baseline.
+
+## 9. Pending business and operational decisions
+
+The following items require explicit confirmation before the relevant production functionality is enabled:
+
+- Cancellation and refund policy, including deadlines and partial-refund rules.
+- Owner-approval deadline and payment authorization/capture strategy.
+- Inventory retention policy while owner approval is pending.
+- Commission percentage, calculation basis, applicable taxes, and settlement rules.
+- GST, invoice, owner KYC, marketplace obligations, and other applicable Indian regulatory requirements.
+- Razorpay production approval, webhook configuration, and supported payment flows.
+- Final notification channels and provider selection.
+- Production hosting, backup, and operational support arrangements.
+
+These decisions must be documented and must not be silently assumed by implementation.
