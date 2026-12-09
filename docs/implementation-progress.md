@@ -7,6 +7,7 @@
 ## Recorded milestones
 
 - `cf4f6d8` — `feat: implement ADIVKA marketplace foundation`
+- `ec3871c` — `ci: run quality checks on all branches`
 
 ## Implemented
 
@@ -17,19 +18,21 @@
 - Local-only seed identities, a clearly labeled sample property/room, inventory, and zero-rate demo commission rule.
 - Property search/detail and owner property, room, inventory, submission, admin review, and server-side image upload APIs. Image uploads enforce property ownership, JPEG/PNG/WebP signatures, an 8 MB maximum, and a 20 image limit; Cloudinary credentials remain optional.
 - Serializable, idempotent booking holds, inventory expiration worker, provider-backed Razorpay sandbox orders, checkout signature verification, raw-body webhook verification and dedupe, and server-authoritative captured-payment confirmation.
+- Razorpay checkout failure reconciliation that fetches the provider payment before persisting failure/authorization/capture state. Failed retries reuse the booking's existing order; a provider-confirmed capture arriving after cancellation/expiry goes to review.
 - Next.js guest discovery/detail, local identity selection, Razorpay checkout handoff, booking history/details, favourites, and support screens; owner workspace; admin property/owner review and support queue.
 - Setup, environment, security boundary, and known limitation documentation.
 
 ## Verification run in this environment
 
-- `pnpm db:generate` — passed.
-- `pnpm db:validate` — passed.
-- `pnpm lint` — passed with no warnings after cleanup.
-- `pnpm typecheck` — passed for both workspace packages.
-- `pnpm test` — passed: backend 5 tests and frontend 3 tests. The PostgreSQL concurrency test is skipped unless `RUN_DB_INTEGRATION=true` and a dedicated database name ending in `_test` or `-test` is explicitly configured.
+- `pnpm install --frozen-lockfile` — passed.
+- `pnpm db:generate` and `pnpm db:validate` — passed.
+- `pnpm lint` and `pnpm typecheck` — passed for the backend and frontend.
+- `pnpm test` — passed: backend 27 tests and frontend 5 tests. The PostgreSQL inventory concurrency test is skipped unless `RUN_DB_INTEGRATION=true` and a dedicated database name ending in `_test` or `-test` is configured.
 - `pnpm build` — passed for NestJS and Next.js.
 - `pnpm dev` — NestJS reported successful startup and mapped the API routes; Next.js reported ready. The follow-up HTTP probes to loopback timed out in this sandbox, so the request-level smoke check is inconclusive.
-- Prisma migration application, seed against a live database, Redis readiness, worker execution, and real Razorpay sandbox interaction were not run because Docker/PostgreSQL/Redis and provider verification were unavailable here.
+- No real external Razorpay webhook delivery was verified as part of this change. Automated signed-payload tests do not prove external delivery. Follow [docs/13-Razorpay-Test-Mode.md](13-Razorpay-Test-Mode.md) to verify an actual Dashboard delivery through a current tunnel URL.
+- Migration deployment, database seed, Redis readiness, worker execution, and the PostgreSQL concurrency test were not run because Docker is not installed and neither PostgreSQL nor Redis is listening locally. CI configures a dedicated disposable PostgreSQL database for these checks.
+- The reported PostgreSQL `client.query()` deprecation is emitted inside the installed `pg` client when it queues another query on a client that is already executing one. The audited repository contains no parallel queries within its interactive booking/payment transactions; its remaining `Promise.all` calls are root-client reads outside transactions. This local environment did not reproduce the warning with PostgreSQL, so an originating runtime stack trace is still needed to attribute the exact application call site. The warning was not suppressed.
 
 ## Deliberately gated or incomplete
 
