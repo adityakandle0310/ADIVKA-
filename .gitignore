@@ -3,6 +3,9 @@
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
 # Dependencies
 node_modules/
@@ -25,3 +28,16 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Package manager and test artifacts
+**/node_modules/
+coverage/
+**/*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Generated application output
+.turbo/
+**/dist/
+frontend/.next/
+backend/src/generated/

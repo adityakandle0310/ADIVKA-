@@ -1,0 +1,49 @@
+# ADIVKA Implementation Progress
+
+## Current branch
+
+`codex/phase-1-implementation` (based on the latest inspected `main` commit at task start).
+
+## Recorded milestones
+
+- `cf4f6d8` — `feat: implement ADIVKA marketplace foundation`
+- `ec3871c` — `ci: run quality checks on all branches`
+
+## Implemented
+
+- Pinned pnpm workspace with the existing `frontend/` and `backend/` folders, environment examples, local PostgreSQL 16 and Redis 7 Compose services, and GitHub Actions quality checks.
+- NestJS API foundation with environment validation, API prefix, Swagger, CORS, Helmet, throttling, structured request logs, consistent exception handling, Prisma integration, and liveness/readiness endpoints.
+- Provider-neutral development identity loading, database-backed roles, guest/owner/admin/support guards, ownership checks, and audit records. Production authentication remains unavailable until a provider is approved.
+- Prisma domain schema and generated initial PostgreSQL migration for users/owners, properties/images, rooms, daily inventory, holds, bookings/history, payments/webhook events, refunds, commission snapshots, favourites, notifications, support, and audit records.
+- Local-only seed identities, a clearly labeled sample property/room, inventory, and zero-rate demo commission rule.
+- Property search/detail and owner property, room, inventory, submission, admin review, and server-side image upload APIs. Image uploads enforce property ownership, JPEG/PNG/WebP signatures, an 8 MB maximum, and a 20 image limit; Cloudinary credentials remain optional.
+- Serializable, idempotent booking holds, inventory expiration worker, provider-backed Razorpay sandbox orders, checkout signature verification, raw-body webhook verification and dedupe, and server-authoritative captured-payment confirmation.
+- Razorpay checkout failure reconciliation that fetches the provider payment before persisting failure/authorization/capture state. Failed retries reuse the booking's existing order; a provider-confirmed capture arriving after cancellation/expiry goes to review.
+- Next.js guest discovery/detail, local identity selection, Razorpay checkout handoff, booking history/details, favourites, and support screens; owner workspace; admin property/owner review and support queue.
+- Setup, environment, security boundary, and known limitation documentation.
+
+## Verification run in this environment
+
+- `pnpm install --frozen-lockfile` — passed.
+- `pnpm db:generate` and `pnpm db:validate` — passed.
+- `pnpm lint` and `pnpm typecheck` — passed for the backend and frontend.
+- `pnpm test` — passed: backend 27 tests and frontend 5 tests. The PostgreSQL inventory concurrency test is skipped unless `RUN_DB_INTEGRATION=true` and a dedicated database name ending in `_test` or `-test` is configured.
+- `pnpm build` — passed for NestJS and Next.js.
+- `pnpm dev` — NestJS reported successful startup and mapped the API routes; Next.js reported ready. The follow-up HTTP probes to loopback timed out in this sandbox, so the request-level smoke check is inconclusive.
+- No real external Razorpay webhook delivery was verified as part of this change. Automated signed-payload tests do not prove external delivery. Follow [docs/13-Razorpay-Test-Mode.md](13-Razorpay-Test-Mode.md) to verify an actual Dashboard delivery through a current tunnel URL.
+- Migration deployment, database seed, Redis readiness, worker execution, and the PostgreSQL concurrency test were not run because Docker is not installed and neither PostgreSQL nor Redis is listening locally. CI configures a dedicated disposable PostgreSQL database for these checks.
+- The reported PostgreSQL `client.query()` deprecation is emitted inside the installed `pg` client when it queues another query on a client that is already executing one. The audited repository contains no parallel queries within its interactive booking/payment transactions; its remaining `Promise.all` calls are root-client reads outside transactions. This local environment did not reproduce the warning with PostgreSQL, so an originating runtime stack trace is still needed to attribute the exact application call site. The warning was not suppressed.
+
+## Deliberately gated or incomplete
+
+- Production authentication/session provider and registration/login.
+- SMS OTP provider and delivery.
+- Owner-approval booking transitions and their payment authorization/capture/release/refund policy.
+- Paid booking cancellation, refund execution, owner payouts, and commission editing pending agreed marketplace terms, taxes, and payment operations.
+- Cloudinary upload execution until credentials are configured.
+- Full user management, financial/admin reporting, audit viewer, notifications delivery, and support automation.
+- Production hosting/deployment and operational monitoring integration.
+
+## Next milestone
+
+Run CI against its disposable PostgreSQL service, exercise migration+seed and the concurrent inventory test, then review the workflow results and close outstanding booking, auth, tax, commission, KYC, and payout decisions before expanding the gated marketplace flows.

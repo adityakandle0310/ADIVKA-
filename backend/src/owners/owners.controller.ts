@@ -1,0 +1,48 @@
+import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { UserRole } from "../generated/prisma/client.js";
+import { AuthenticationGuard } from "../auth/authentication.guard.js";
+import { CurrentActor, type AuthenticatedActor } from "../auth/identity.js";
+import { RequireRoles } from "../auth/roles.decorator.js";
+import { RolesGuard } from "../auth/roles.guard.js";
+import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { ownerApplicationSchema, ownerReviewSchema } from "./owner.schemas.js";
+import { OwnersService } from "./owners.service.js";
+
+@Controller("owners")
+@UseGuards(AuthenticationGuard, RolesGuard)
+export class OwnersController {
+  constructor(private readonly owners: OwnersService) {}
+
+  @Post("apply")
+  @RequireRoles(UserRole.GUEST)
+  apply(@CurrentActor() actor: AuthenticatedActor, @Body(new ZodValidationPipe(ownerApplicationSchema)) body: { businessName: string }) {
+    return this.owners.apply(actor, body.businessName);
+  }
+
+  @Get("me")
+  @RequireRoles(UserRole.OWNER)
+  getMine(@CurrentActor() actor: AuthenticatedActor) {
+    return this.owners.getMine(actor);
+  }
+}
+
+@Controller("admin/owners")
+@UseGuards(AuthenticationGuard, RolesGuard)
+@RequireRoles(UserRole.ADMIN)
+export class AdminOwnersController {
+  constructor(private readonly owners: OwnersService) {}
+
+  @Get("pending")
+  pending() {
+    return this.owners.pending();
+  }
+
+  @Post(":ownerProfileId/review")
+  review(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("ownerProfileId") ownerProfileId: string,
+    @Body(new ZodValidationPipe(ownerReviewSchema)) body: { decision: "APPROVED" | "REJECTED" | "NEEDS_INFORMATION"; note: string },
+  ) {
+    return this.owners.review(actor, ownerProfileId, body.decision, body.note);
+  }
+}

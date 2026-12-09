@@ -44,12 +44,16 @@ Suggested states: `CREATED`, `PENDING`, `AUTHORIZED`, `CAPTURED`, `FAILED`, `REF
 
 Map actual provider events and payment capture configuration to these internal states. Do not assume provider events always arrive in order.
 
+In the current Test Mode implementation, `CREATED` can transition to `FAILED`, `AUTHORIZED`, or `CAPTURED`; `FAILED` can later transition to `AUTHORIZED` or `CAPTURED`; and `AUTHORIZED` can transition to `FAILED` or `CAPTURED`. Captured and refund states cannot be overwritten by delayed authorization or failure events. A failed retry uses the original booking hold and Razorpay order. Captures received after cancellation, hold expiry, amount mismatch, or inventory loss move the payment/booking to review rather than confirming it.
+
+The checkout `payment.failed` callback is a signal to ask the backend to reconcile. It is not trusted as provider proof. The authenticated API fetches the payment by ID and verifies its association with the booking's provider order, amount, and currency before persisting status. Webhook signatures are still verified against NestJS's exact raw request body, and unique Razorpay event IDs are processed transactionally.
+
 ## 5. Failure scenarios
 | Scenario | Required behavior |
 |---|---|
 | Order creation fails | Keep booking unconfirmed; release hold when safe |
 | Guest closes checkout | Hold expires and inventory is released |
-| Payment fails | Mark payment failure; release hold according to policy |
+| Payment fails | Persist only a provider-verified failure; leave the booking unconfirmed and keep its hold until cancellation or expiry |
 | Payment succeeds but browser closes | Webhook/reconciliation confirms booking |
 | Duplicate webhook | Return successful acknowledgement without duplicate side effects |
 | Webhook arrives late after hold expiry | Reconcile payment and inventory; do not oversell; trigger refund/manual review if inventory is unavailable |
