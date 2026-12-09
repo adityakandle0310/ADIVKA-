@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useIdentity } from "@/lib/identity";
 import { apiFetch, formatINR } from "@/lib/api";
+import { reconcileCheckoutFailure } from "@/lib/payment-reconciliation";
 
 interface RoomType { id: string; name: string; description: string | null; maxGuests: number; maxRoomsPerBooking: number; basePriceMinor: string; currency: string; availableUnits: number | null }
 interface PropertyDetailData { id: string; title: string; description: string; address: string; city: string; state: string; amenities: string[]; bookingMode: "INSTANT" | "OWNER_APPROVAL"; images: Array<{ id: string; secureUrl: string; altText: string | null }>; roomTypes: RoomType[] }
 interface TestOrder { orderId: string; amount: number; currency: string; keyId: string; testMode: true }
 interface CheckoutResult { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }
+interface CheckoutFailure { error?: { description?: string; metadata?: { payment_id?: string } } }
 
-declare global { interface Window { Razorpay?: new (options: Record<string, unknown>) => { open: () => void; on: (event: string, callback: (payload: { error?: { description?: string } }) => void) => void } } }
+declare global { interface Window { Razorpay?: new (options: Record<string, unknown>) => { open: () => void; on: (event: string, callback: (payload: CheckoutFailure) => void) => void } } }
 
 function tomorrowAndNext() {
   const first = new Date(); first.setDate(first.getDate() + 1);
@@ -41,6 +43,9 @@ export function PropertyDetail({ slug, checkIn: initialIn, checkOut: initialOut 
   const [rooms, setRooms] = useState(1);
   const [roomTypeId, setRoomTypeId] = useState("");
   const [state, setState] = useState("");
+  const [pendingBookingId, setPendingBookingId] = useState<string | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const checkoutBusyRef = useRef(false);
   const { identity } = useIdentity();
   const router = useRouter();
 
@@ -61,43 +66,77 @@ export function PropertyDetail({ slug, checkIn: initialIn, checkOut: initialOut 
 
   async function startBooking() {
     if (!property || !selectedRoom) return;
-    if (checkOut <= checkIn) { setState("Check-out must be after check-in."); return; }
-    if (!identity || identity.role !== "GUEST") { setState("Choose a local guest identity in the header to continue."); return; }
-    if (property.bookingMode !== "INSTANT") { setState("This stay requires owner approval. Checkout is disabled until the safe payment authorization and refund policy is approved."); return; }
+    if (checkoutBusyRef.current) return;
+    checkoutBusyRef.current = true;
+    setCheckoutBusy(true);
+    if (checkOut <= checkIn) { setState("Check-out must be after check-in."); checkoutBusyRef.current = false; setCheckoutBusy(false); return; }
+    if (!identity || identity.role !== "GUEST") { setState("Choose a local guest identity in the header to continue."); checkoutBusyRef.current = false; setCheckoutBusy(false); return; }
+    if (property.bookingMode !== "INSTANT") { setState("This stay requires owner approval. Checkout is disabled until the safe payment authorization and refund policy is approved."); checkoutBusyRef.current = false; setCheckoutBusy(false); return; }
     setState("Creating a secure inventory hold…");
     try {
-      const booking = await apiFetch<{ id: string; reference: string; status: string }>("/bookings", {
-        method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ propertyId: property.id, roomTypeId: selectedRoom.id, checkIn, checkOut, guestCount: guests, roomCount: rooms }),
-      });
+      let bookingId = pendingBookingId;
+      let reference = "";
+      if (!bookingId) {
+        const booking = await apiFetch<{ id: string; reference: string; status: string }>("/bookings", {
+          method: "POST",
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+          body: JSON.stringify({ propertyId: property.id, roomTypeId: selectedRoom.id, checkIn, checkOut, guestCount: guests, roomCount: rooms }),
+        });
+        bookingId = booking.id;
+        reference = booking.reference;
+        setPendingBookingId(booking.id);
+      }
       setState("Preparing Razorpay test checkout…");
-      const order = await apiFetch<TestOrder>(`/payments/bookings/${booking.id}/order`, { method: "POST", body: JSON.stringify({}) });
+      const order = await apiFetch<TestOrder>(`/payments/bookings/${bookingId}/order`, { method: "POST", body: JSON.stringify({}) });
       await loadCheckout();
       if (!window.Razorpay) throw new Error("The test checkout is unavailable.");
       const checkout = new window.Razorpay({
         key: order.keyId, amount: order.amount, currency: order.currency, order_id: order.orderId,
-        name: "ADIVKA", description: `${property.title} · ${booking.reference}`,
+        name: "ADIVKA", description: `${property.title}${reference ? ` · ${reference}` : ""}`,
         theme: { color: "#204b3e" },
         handler: async (response: CheckoutResult) => {
           setState("Payment received by Razorpay. Verifying the signature and capture with ADIVKA…");
           try {
             const result = await apiFetch<{ verified: boolean; paymentStatus: string; bookingStatus: string }>("/payments/verify", {
-              method: "POST", body: JSON.stringify({ bookingId: booking.id, ...response }),
+              method: "POST", body: JSON.stringify({ bookingId, ...response }),
             });
-            if (result.bookingStatus === "CONFIRMED") router.push("/account/bookings");
+            if (result.bookingStatus === "CONFIRMED") { setPendingBookingId(null); router.push("/account/bookings"); }
             else setState(`Payment status: ${result.paymentStatus}. Booking status: ${result.bookingStatus}. Check My stays for updates.`);
           } catch (reason) {
             setState(reason instanceof Error ? `${reason.message} A verified webhook may still reconcile this payment; check My stays before trying again.` : "Payment verification is pending. Check My stays.");
+          } finally {
+            checkoutBusyRef.current = false;
+            setCheckoutBusy(false);
           }
         },
-        modal: { ondismiss: () => setState("Checkout closed. The inventory hold will expire automatically if you do not retry.") },
+        modal: { ondismiss: () => { checkoutBusyRef.current = false; setCheckoutBusy(false); setState("Checkout closed. No failure was recorded. The inventory hold will expire automatically if you do not retry."); } },
       });
-      checkout.on("payment.failed", (payload) => setState(payload.error?.description ?? "Payment did not complete. Your booking remains unconfirmed."));
+      checkout.on("payment.failed", (payload) => {
+        const paymentId = payload.error?.metadata?.payment_id;
+        const description = payload.error?.description;
+        if (!paymentId) {
+          setState(`${description ? `${description} ` : ""}Payment did not complete. ADIVKA could not retrieve a provider payment ID, so the booking remains unconfirmed. Check My stays.`);
+          checkoutBusyRef.current = false;
+          setCheckoutBusy(false);
+          return;
+        }
+        setState(`${description ? `${description} ` : ""}Checking the payment directly with Razorpay…`);
+        void reconcileCheckoutFailure(bookingId!, paymentId).then((result) => {
+          if (result.bookingStatus === "CONFIRMED") { setPendingBookingId(null); router.push("/account/bookings"); }
+          else setState(`Provider payment status: ${result.paymentStatus}. Booking status: ${result.bookingStatus}. You can retry checkout against this booking while its hold is active.`);
+        }).catch((reason: unknown) => {
+          setState(reason instanceof Error ? `${reason.message} The booking remains unconfirmed; check My stays before retrying.` : "Payment status could not be verified. The booking remains unconfirmed; check My stays before retrying.");
+        }).finally(() => {
+          checkoutBusyRef.current = false;
+          setCheckoutBusy(false);
+        });
+      });
       checkout.open();
       setState("Razorpay test checkout is open. The booking is not confirmed until ADIVKA verifies the captured payment.");
     } catch (reason) {
       setState(reason instanceof Error ? reason.message : "Checkout could not be started.");
+      checkoutBusyRef.current = false;
+      setCheckoutBusy(false);
     }
   }
 
@@ -115,16 +154,16 @@ export function PropertyDetail({ slug, checkIn: initialIn, checkOut: initialOut 
     <div className="detail-layout"><div>
       <section className="detail-section"><h2>A stay with character</h2><p className="muted">{property.description}</p></section>
       <section className="detail-section"><h2>Thoughtful details</h2><div className="amenity-list">{property.amenities.length ? property.amenities.map((amenity) => <span className="amenity-chip" key={amenity}>{amenity}</span>) : <span className="muted small">The host has not added amenities yet.</span>}</div></section>
-      <section className="detail-section"><h2>Rooms for your stay</h2>{property.roomTypes.length ? property.roomTypes.map((room) => <label className="room-card" key={room.id}><div><h3>{room.name}</h3><p>{room.description || `Up to ${room.maxGuests} guests · ${room.maxRoomsPerBooking} room${room.maxRoomsPerBooking > 1 ? "s" : ""} per booking`}</p>{room.availableUnits !== null && <p>{room.availableUnits} room{room.availableUnits === 1 ? "" : "s"} currently available per night</p>}</div><div className="room-price"><strong>{formatINR(room.basePriceMinor)}</strong><span className="muted small">per room · night</span><br /><input type="radio" name="roomType" value={room.id} checked={roomTypeId === room.id} onChange={() => setRoomTypeId(room.id)} aria-label={`Select ${room.name}`} /></div></label>) : <div className="empty-state"><p>No active rooms have been published for this stay.</p></div>}</section>
+      <section className="detail-section"><h2>Rooms for your stay</h2>{property.roomTypes.length ? property.roomTypes.map((room) => <label className="room-card" key={room.id}><div><h3>{room.name}</h3><p>{room.description || `Up to ${room.maxGuests} guests · ${room.maxRoomsPerBooking} room${room.maxRoomsPerBooking > 1 ? "s" : ""} per booking`}</p>{room.availableUnits !== null && <p>{room.availableUnits} room{room.availableUnits === 1 ? "" : "s"} currently available per night</p>}</div><div className="room-price"><strong>{formatINR(room.basePriceMinor)}</strong><span className="muted small">per room · night</span><br /><input type="radio" name="roomType" value={room.id} checked={roomTypeId === room.id} disabled={checkoutBusy || Boolean(pendingBookingId)} onChange={() => setRoomTypeId(room.id)} aria-label={`Select ${room.name}`} /></div></label>) : <div className="empty-state"><p>No active rooms have been published for this stay.</p></div>}</section>
       <section className="detail-section"><button className="button button-outline" onClick={toggleFavourite}>♡ Save this stay</button>{state && <p className="muted small" role="status">{state}</p>}</section>
     </div>
     <aside className="booking-panel"><h2>Plan your stay</h2><p>Dates and prices are rechecked by ADIVKA when you book.</p>
-      <label className="field"><span>Check in</span><input type="date" min={tomorrowAndNext()[0]} value={checkIn} onChange={(event) => setCheckIn(event.target.value)} /></label>
-      <label className="field"><span>Check out</span><input type="date" min={checkIn} value={checkOut} onChange={(event) => setCheckOut(event.target.value)} /></label>
-      <label className="field"><span>Guests</span><select value={guests} onChange={(event) => setGuests(Number(event.target.value))}>{Array.from({ length: 8 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} guest{count === 1 ? "" : "s"}</option>)}</select></label>
-      <label className="field"><span>Rooms</span><select value={rooms} onChange={(event) => setRooms(Number(event.target.value))}>{Array.from({ length: Math.min(4, selectedRoom?.maxRoomsPerBooking ?? 1) }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} room{count === 1 ? "" : "s"}</option>)}</select></label>
+      <label className="field"><span>Check in</span><input type="date" min={tomorrowAndNext()[0]} value={checkIn} disabled={checkoutBusy || Boolean(pendingBookingId)} onChange={(event) => setCheckIn(event.target.value)} /></label>
+      <label className="field"><span>Check out</span><input type="date" min={checkIn} value={checkOut} disabled={checkoutBusy || Boolean(pendingBookingId)} onChange={(event) => setCheckOut(event.target.value)} /></label>
+      <label className="field"><span>Guests</span><select value={guests} disabled={checkoutBusy || Boolean(pendingBookingId)} onChange={(event) => setGuests(Number(event.target.value))}>{Array.from({ length: 8 }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} guest{count === 1 ? "" : "s"}</option>)}</select></label>
+      <label className="field"><span>Rooms</span><select value={rooms} disabled={checkoutBusy || Boolean(pendingBookingId)} onChange={(event) => setRooms(Number(event.target.value))}>{Array.from({ length: Math.min(4, selectedRoom?.maxRoomsPerBooking ?? 1) }, (_, index) => index + 1).map((count) => <option key={count} value={count}>{count} room{count === 1 ? "" : "s"}</option>)}</select></label>
       <div className="booking-total"><span>Estimated room total · {nights} night{nights === 1 ? "" : "s"}</span><strong>{formatINR(estimated)}</strong></div>
-      <button className="button button-primary" disabled={!selectedRoom} onClick={startBooking}>Continue to checkout <span aria-hidden="true">→</span></button>
+      <button className="button button-primary" disabled={!selectedRoom || checkoutBusy} onClick={startBooking}>{checkoutBusy ? "Checkout in progress…" : pendingBookingId ? "Retry checkout" : "Continue to checkout"} <span aria-hidden="true">→</span></button>
       <div className="inline-note">{property.bookingMode === "INSTANT" ? "Razorpay checkout uses configured test credentials only. Confirmation follows server-side verification." : "Owner-approval checkout is not enabled yet."}</div>
       {state && <p className="muted small" role="status">{state}</p>}
     </aside></div>

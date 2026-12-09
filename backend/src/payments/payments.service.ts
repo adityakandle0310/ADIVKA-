@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -11,7 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { AuthenticatedActor } from "../auth/identity.js";
 import { AuditService } from "../common/audit.service.js";
 import { env } from "../config/env.js";
-import { PaymentStatus, Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { verifyCheckoutSignature, verifyWebhookSignature } from "./payment-signatures.js";
 
@@ -26,8 +27,18 @@ interface RazorpayPaymentEntity {
 
 interface RazorpayWebhookEvent {
   event?: string;
-  payload?: { payment?: { entity?: RazorpayPaymentEntity } };
+  payload?: {
+    payment?: { entity?: RazorpayPaymentEntity };
+    order?: { entity?: { id?: string; amount?: number; amount_paid?: number; status?: string } };
+  };
 }
+
+const supportedWebhookEvents = new Set([
+  "payment.failed",
+  "payment.authorized",
+  "payment.captured",
+  "order.paid",
+]);
 
 @Injectable()
 export class PaymentsService {
@@ -45,14 +56,14 @@ export class PaymentsService {
     if (booking.mode !== "INSTANT") {
       throw new ConflictException("Owner-approval checkout is disabled pending approval of its authorization/capture/refund policy.");
     }
-    if (booking.status !== "PAYMENT_PENDING" || booking.payment?.status !== "CREATED") {
+    if (booking.status !== "PAYMENT_PENDING" || !booking.payment || (booking.payment.status !== "CREATED" && booking.payment.status !== "FAILED")) {
       throw new ConflictException("This booking is not awaiting payment.");
     }
     if (!booking.hold || booking.hold.status !== "ACTIVE" || booking.hold.expiresAt <= new Date()) {
       throw new ConflictException("The inventory hold has expired. Create a new booking to recheck availability.");
     }
     if (!booking.payment) throw new ConflictException("The booking has no payment record.");
-    if (booking.payment.providerOrderId) {
+    if (booking.payment.providerOrderId && (booking.payment.status === "CREATED" || booking.payment.status === "FAILED")) {
       return {
         orderId: booking.payment.providerOrderId,
         amount: Number(booking.payment.amountMinor),
@@ -61,6 +72,8 @@ export class PaymentsService {
         testMode: true,
       };
     }
+
+    if (booking.payment.status !== "CREATED") throw new ConflictException("The failed payment has no reusable provider order. Create a new booking to retry.");
 
     const client = this.razorpayClient();
     const amount = Number(booking.payment.amountMinor);
@@ -123,7 +136,12 @@ export class PaymentsService {
 
     const client = this.razorpayClient();
     let providerPayment = await client.payments.fetch(input.razorpay_payment_id) as unknown as RazorpayPaymentEntity;
-    this.assertPaymentMatchesBooking(providerPayment, input.razorpay_order_id, Number(booking.payment.amountMinor), booking.currency);
+    if (providerPayment.id !== input.razorpay_payment_id) throw new UnauthorizedException("The provider returned a different payment.");
+    this.assertPaymentBelongsToOrder(providerPayment, input.razorpay_order_id);
+    if (!this.paymentAmountMatchesBooking(providerPayment, Number(booking.payment.amountMinor), booking.currency)) {
+      await this.markPaymentForReview(booking.payment.id, booking.id, "Verified provider payment amount or currency did not match the booking.", "payment.provider_amount_mismatch", undefined, undefined, input.razorpay_payment_id);
+      return { verified: true, paymentStatus: "review_required", bookingStatus: "PAYMENT_REVIEW_REQUIRED" };
+    }
 
     if (providerPayment.status === "authorized" && env.RAZORPAY_CAPTURE_AUTHORIZED) {
       providerPayment = await client.payments.capture(
@@ -131,15 +149,30 @@ export class PaymentsService {
         Number(booking.payment.amountMinor),
         booking.currency,
       ) as unknown as RazorpayPaymentEntity;
-      this.assertPaymentMatchesBooking(providerPayment, input.razorpay_order_id, Number(booking.payment.amountMinor), booking.currency);
+      if (providerPayment.id !== input.razorpay_payment_id) throw new UnauthorizedException("The provider returned a different payment.");
+      this.assertPaymentBelongsToOrder(providerPayment, input.razorpay_order_id);
+      if (!this.paymentAmountMatchesBooking(providerPayment, Number(booking.payment.amountMinor), booking.currency)) {
+        await this.markPaymentForReview(booking.payment.id, booking.id, "Captured provider payment amount or currency did not match the booking.", "payment.provider_amount_mismatch", undefined, undefined, input.razorpay_payment_id);
+        return { verified: true, paymentStatus: "review_required", bookingStatus: "PAYMENT_REVIEW_REQUIRED" };
+      }
     }
 
     if (providerPayment.status !== "captured" && providerPayment.captured !== true) {
-      if (providerPayment.status === "authorized") {
-        await this.prisma.payment.update({
-          where: { id: booking.payment.id },
-          data: { providerPaymentId: input.razorpay_payment_id, status: PaymentStatus.AUTHORIZED },
-        });
+      if (providerPayment.status === "authorized" || providerPayment.status === "failed") {
+        const outcome = await this.prisma.$transaction((tx) => this.recordNonFinalPaymentEvent(
+          tx,
+          { ...providerPayment, order_id: input.razorpay_order_id },
+          providerPayment.status === "authorized" ? "payment.authorized" : "payment.failed",
+          booking.payment!.id,
+        ), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        const current = outcome === "IGNORED"
+          ? await this.prisma.payment.findUnique({ where: { id: booking.payment.id }, select: { status: true } })
+          : undefined;
+        return {
+          verified: true,
+          paymentStatus: outcome === "REVIEW_REQUIRED" ? "review_required" : outcome === "APPLIED" ? providerPayment.status : current?.status.toLowerCase() ?? booking.payment.status.toLowerCase(),
+          bookingStatus: outcome === "IGNORED" ? booking.status : outcome === "REVIEW_REQUIRED" ? "PAYMENT_REVIEW_REQUIRED" : booking.status,
+        };
       }
       return { verified: true, paymentStatus: providerPayment.status ?? "unknown", bookingStatus: booking.status };
     }
@@ -152,6 +185,64 @@ export class PaymentsService {
       source: "checkout_verification",
     });
     return { verified: true, paymentStatus: "captured", bookingStatus: status };
+  }
+
+  async reconcilePaymentAttempt(actor: AuthenticatedActor, bookingId: string, paymentId: string) {
+    if (actor.role !== "GUEST") throw new ForbiddenException("Only the guest who created this booking can reconcile its payment.");
+    const booking = await this.prisma.booking.findFirst({
+      where: { id: bookingId, guestId: actor.id },
+      include: { payment: true, hold: true },
+    });
+    if (!booking?.payment || !booking.payment.providerOrderId) throw new NotFoundException("Booking payment order not found.");
+    if (booking.mode !== "INSTANT") throw new ConflictException("Payment reconciliation is disabled for owner-approval bookings.");
+    if (!["CREATED", "AUTHORIZED", "FAILED", "CAPTURED", "REVIEW_REQUIRED"].includes(booking.payment.status)) {
+      throw new ConflictException("This payment cannot be reconciled in its current state.");
+    }
+
+    const client = this.razorpayClient();
+    let providerPayment = await client.payments.fetch(paymentId) as unknown as RazorpayPaymentEntity;
+    if (providerPayment.id !== paymentId) throw new UnauthorizedException("The provider returned a different payment.");
+    if (providerPayment.order_id !== booking.payment.providerOrderId) {
+      if (providerPayment.order_id !== null && providerPayment.order_id !== undefined) {
+        throw new UnauthorizedException("The provider payment does not belong to this booking order.");
+      }
+      const orderPayments = await client.orders.fetchPayments(booking.payment.providerOrderId);
+      const associated = orderPayments.items.find((candidate) => candidate.id === paymentId) as unknown as RazorpayPaymentEntity | undefined;
+      if (!associated) throw new UnauthorizedException("The provider payment could not be associated with this booking order.");
+      providerPayment = { ...associated, ...providerPayment, order_id: booking.payment.providerOrderId };
+    }
+    if (!this.paymentAmountMatchesBooking(providerPayment, Number(booking.payment.amountMinor), booking.currency)) {
+      await this.markPaymentForReview(booking.payment.id, booking.id, "Verified provider payment amount or currency did not match the booking.", "payment.provider_amount_mismatch", undefined, undefined, paymentId);
+      return { verified: true, paymentStatus: "review_required", bookingStatus: "PAYMENT_REVIEW_REQUIRED" };
+    }
+
+    if (providerPayment.status === "captured" || providerPayment.captured === true) {
+      const bookingStatus = await this.recordCapturedPayment({
+        orderId: booking.payment.providerOrderId,
+        paymentId,
+        amount: providerPayment.amount!,
+        currency: providerPayment.currency!,
+        source: "checkout_failure_reconciliation",
+      });
+      return { verified: true, paymentStatus: "captured", bookingStatus };
+    }
+    if (providerPayment.status === "authorized" || providerPayment.status === "failed") {
+      const outcome = await this.prisma.$transaction((tx) => this.recordNonFinalPaymentEvent(
+        tx,
+        { ...providerPayment, order_id: booking.payment!.providerOrderId },
+        providerPayment.status === "authorized" ? "payment.authorized" : "payment.failed",
+        booking.payment!.id,
+      ), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      const current = outcome === "IGNORED"
+        ? await this.prisma.payment.findUnique({ where: { id: booking.payment.id }, select: { status: true } })
+        : undefined;
+      return {
+        verified: true,
+        paymentStatus: outcome === "REVIEW_REQUIRED" ? "review_required" : outcome === "APPLIED" ? providerPayment.status : current?.status.toLowerCase() ?? booking.payment.status.toLowerCase(),
+        bookingStatus: outcome === "IGNORED" ? booking.status : outcome === "REVIEW_REQUIRED" ? "PAYMENT_REVIEW_REQUIRED" : booking.status,
+      };
+    }
+    return { verified: true, paymentStatus: providerPayment.status ?? "unknown", bookingStatus: booking.status };
   }
 
   async receiveWebhook(rawBody: Buffer | undefined, signature: string | undefined, eventId: string | undefined) {
@@ -167,9 +258,11 @@ export class PaymentsService {
     try {
       event = JSON.parse(rawBody.toString("utf8")) as RazorpayWebhookEvent;
     } catch {
-      throw new UnauthorizedException("Webhook payload is invalid.");
+      throw new BadRequestException("Webhook payload is invalid.");
     }
-    if (!event.event || event.event.length > 100) throw new UnauthorizedException("Webhook event type is invalid.");
+    if (!event || typeof event !== "object" || Array.isArray(event) || typeof event.event !== "string" || !event.event || event.event.length > 100) {
+      throw new BadRequestException("Webhook event type is invalid.");
+    }
 
     const payloadHash = createHash("sha256").update(rawBody).digest("hex");
     try {
@@ -180,24 +273,33 @@ export class PaymentsService {
         const entity = event.payload?.payment?.entity;
         let bookingStatus: string | undefined;
 
-        if (entity?.id && entity.order_id && Number.isSafeInteger(entity.amount) && entity.currency) {
-          if (event.event === "payment.captured" || event.event === "order.paid") {
-            bookingStatus = await this.recordCapturedPayment({
-              orderId: entity.order_id,
-              paymentId: entity.id,
-              amount: entity.amount!,
-              currency: entity.currency,
-              source: "verified_webhook",
-              transaction: tx,
-            });
-          } else if (event.event === "payment.authorized" || event.event === "payment.failed") {
-            await this.recordNonFinalPaymentEvent(tx, entity, event.event);
+        let handled = false;
+        if (supportedWebhookEvents.has(event.event!) && entity?.id && Number.isSafeInteger(entity.amount) && typeof entity.currency === "string") {
+          const orderEntity = event.payload?.order?.entity;
+          const validPaidOrder = event.event !== "order.paid" || Boolean(
+            entity.order_id && orderEntity?.id === entity.order_id && orderEntity.status === "paid" &&
+            orderEntity.amount === entity.amount && orderEntity.amount_paid === entity.amount,
+          );
+          if ((event.event === "payment.captured" || event.event === "order.paid") && validPaidOrder && (entity.status === "captured" || entity.captured === true)) {
+            if (entity.order_id || (await tx.payment.findFirst({ where: { providerPaymentId: entity.id }, select: { id: true } }))) {
+              bookingStatus = await this.recordCapturedPayment({
+                orderId: entity.order_id ?? undefined,
+                paymentId: entity.id,
+                amount: entity.amount!,
+                currency: entity.currency,
+                source: "verified_webhook",
+                transaction: tx,
+              });
+              handled = bookingStatus !== "UNMATCHED_PAYMENT_REVIEW";
+            }
+          } else if ((event.event === "payment.authorized" && entity.status === "authorized") || (event.event === "payment.failed" && entity.status === "failed")) {
+            handled = (await this.recordNonFinalPaymentEvent(tx, entity, event.event)) !== "IGNORED";
           }
         }
 
         await tx.paymentWebhookEvent.update({
           where: { id: record.id },
-          data: { status: entity ? "PROCESSED" : "IGNORED", processedAt: new Date() },
+          data: { status: handled ? "PROCESSED" : "IGNORED", processedAt: new Date() },
         });
         return { received: true, bookingStatus };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -206,16 +308,21 @@ export class PaymentsService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         const duplicate = await this.prisma.paymentWebhookEvent.findUnique({
           where: { providerEventId: eventId },
-          select: { id: true },
+          select: { id: true, payloadHash: true, eventType: true },
         });
-        if (duplicate) return { received: true, duplicate: true };
+        if (duplicate) {
+          if (duplicate.payloadHash !== payloadHash || duplicate.eventType !== event.event) {
+            throw new ConflictException("The provider event ID was already used for a different webhook payload.");
+          }
+          return { received: true, duplicate: true };
+        }
       }
       throw error;
     }
   }
 
   private async recordCapturedPayment(input: {
-    orderId: string;
+    orderId: string | undefined;
     paymentId: string;
     amount: number;
     currency: string;
@@ -224,17 +331,18 @@ export class PaymentsService {
   }): Promise<string> {
     const perform = async (tx: Prisma.TransactionClient) => {
       const payment = await tx.payment.findFirst({
-        where: { providerOrderId: input.orderId },
+        where: input.orderId ? { providerOrderId: input.orderId } : { providerPaymentId: input.paymentId },
         include: { booking: { include: { hold: { include: { lines: true } } } } },
       });
       if (!payment) return "UNMATCHED_PAYMENT_REVIEW";
+      if (input.orderId && payment.providerOrderId !== input.orderId) return "UNMATCHED_PAYMENT_REVIEW";
+      if (["REFUND_PENDING", "PARTIALLY_REFUNDED", "REFUNDED"].includes(payment.status)) return payment.booking.status;
       if (payment.amountMinor !== BigInt(input.amount) || payment.currency !== input.currency) {
-        await tx.payment.update({ where: { id: payment.id }, data: { status: "REVIEW_REQUIRED", providerPaymentId: input.paymentId } });
-        await tx.booking.update({ where: { id: payment.bookingId }, data: { status: "PAYMENT_REVIEW_REQUIRED" } });
-        await tx.auditLog.create({ data: { action: "payment.amount_mismatch", resource: "payment", resourceId: payment.id, metadata: { source: input.source } } });
+        await this.markPaymentForReview(payment.id, payment.bookingId, "Captured payment amount or currency did not match the booking.", "payment.amount_mismatch", input.source, tx, input.paymentId);
         return "PAYMENT_REVIEW_REQUIRED";
       }
       if (payment.status === "CAPTURED" && payment.booking.status === "CONFIRMED") return "CONFIRMED";
+      if (payment.booking.status === "PAYMENT_REVIEW_REQUIRED") return "PAYMENT_REVIEW_REQUIRED";
 
       await tx.payment.update({
         where: { id: payment.id },
@@ -250,7 +358,7 @@ export class PaymentsService {
         return "PAYMENT_REVIEW_REQUIRED";
       }
 
-      if (booking.status === "CANCELLED" || booking.status === "EXPIRED" || !hold || hold.status !== "ACTIVE" || hold.expiresAt <= new Date()) {
+      if (booking.status !== "PAYMENT_PENDING" || !hold || hold.status !== "ACTIVE" || hold.expiresAt <= new Date()) {
         if (booking.status !== "PAYMENT_REVIEW_REQUIRED") {
           await tx.booking.update({ where: { id: booking.id }, data: { status: "PAYMENT_REVIEW_REQUIRED" } });
           await tx.bookingStatusHistory.create({ data: { bookingId: booking.id, fromStatus: booking.status, toStatus: "PAYMENT_REVIEW_REQUIRED", reason: "Captured payment arrived after the inventory hold was unavailable." } });
@@ -301,15 +409,22 @@ export class PaymentsService {
     tx: Prisma.TransactionClient,
     entity: RazorpayPaymentEntity,
     eventType: string,
-  ): Promise<void> {
+    knownPaymentId?: string,
+  ): Promise<"APPLIED" | "IGNORED" | "REVIEW_REQUIRED"> {
     const orderId = entity.order_id;
     const paymentId = entity.id;
-    if (!orderId || !paymentId) return;
-    const payment = await tx.payment.findFirst({ where: { providerOrderId: orderId } });
-    if (!payment || (payment.status !== "CREATED" && payment.status !== "AUTHORIZED")) return;
-    if (Number.isSafeInteger(entity.amount) && (payment.amountMinor !== BigInt(entity.amount!) || payment.currency !== entity.currency)) {
-      await tx.payment.update({ where: { id: payment.id }, data: { status: "REVIEW_REQUIRED", providerPaymentId: paymentId } });
-      return;
+    if (!paymentId) return "IGNORED";
+    const payment = knownPaymentId
+      ? await tx.payment.findUnique({ where: { id: knownPaymentId } })
+      : orderId
+        ? await tx.payment.findFirst({ where: { providerOrderId: orderId } })
+        : await tx.payment.findFirst({ where: { providerPaymentId: paymentId } });
+    if (!payment || (orderId && payment.providerOrderId !== orderId)) return "IGNORED";
+    if (["CAPTURED", "REFUND_PENDING", "PARTIALLY_REFUNDED", "REFUNDED", "REVIEW_REQUIRED"].includes(payment.status)) return "IGNORED";
+    if (payment.providerPaymentId && payment.providerPaymentId !== paymentId && payment.status === "AUTHORIZED") return "IGNORED";
+    if (!Number.isSafeInteger(entity.amount) || !entity.currency || payment.amountMinor !== BigInt(entity.amount!) || payment.currency !== entity.currency) {
+      await this.markPaymentForReview(payment.id, payment.bookingId, "Provider payment amount or currency did not match the booking.", "payment.nonfinal_amount_mismatch", undefined, tx, paymentId);
+      return "REVIEW_REQUIRED";
     }
     await tx.payment.update({
       where: { id: payment.id },
@@ -318,12 +433,37 @@ export class PaymentsService {
         status: eventType === "payment.authorized" ? "AUTHORIZED" : "FAILED",
       },
     });
+    return "APPLIED";
   }
 
-  private assertPaymentMatchesBooking(payment: RazorpayPaymentEntity, orderId: string, amount: number, currency: string): void {
-    if (payment.order_id !== orderId || payment.amount !== amount || payment.currency !== currency) {
-      throw new UnauthorizedException("The provider payment does not match the server-created order.");
-    }
+  private assertPaymentBelongsToOrder(payment: RazorpayPaymentEntity, orderId: string): void {
+    if (payment.order_id !== orderId) throw new UnauthorizedException("The provider payment does not belong to the server-created order.");
+  }
+
+  private paymentAmountMatchesBooking(payment: RazorpayPaymentEntity, amount: number, currency: string): boolean {
+    return payment.amount === amount && payment.currency === currency;
+  }
+
+  private async markPaymentForReview(
+    paymentId: string,
+    bookingId: string,
+    reason: string,
+    action: string,
+    source?: string,
+    transaction?: Prisma.TransactionClient,
+    providerPaymentId?: string,
+  ): Promise<void> {
+    const apply = async (tx: Prisma.TransactionClient) => {
+      const booking = await tx.booking.findUnique({ where: { id: bookingId }, select: { status: true } });
+      await tx.payment.update({ where: { id: paymentId }, data: { status: "REVIEW_REQUIRED", ...(providerPaymentId ? { providerPaymentId } : {}) } });
+      if (booking && booking.status !== "PAYMENT_REVIEW_REQUIRED") {
+        await tx.booking.update({ where: { id: bookingId }, data: { status: "PAYMENT_REVIEW_REQUIRED" } });
+        await tx.bookingStatusHistory.create({ data: { bookingId, fromStatus: booking.status, toStatus: "PAYMENT_REVIEW_REQUIRED", reason } });
+      }
+      await tx.auditLog.create({ data: { action, resource: "payment", resourceId: paymentId, metadata: source ? { source } : undefined } });
+    };
+    if (transaction) return apply(transaction);
+    await this.prisma.$transaction(apply, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   private razorpayClient(): Razorpay {

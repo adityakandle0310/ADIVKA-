@@ -6,3 +6,7 @@ export const verifyPaymentSchema = z.object({
   razorpay_payment_id: z.string().trim().min(8).max(80),
   razorpay_signature: z.string().regex(/^[a-f0-9]{64}$/i),
 });
+
+export const reconcilePaymentSchema = z.object({
+  paymentId: z.string().trim().min(8).max(80),
+});

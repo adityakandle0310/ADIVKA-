@@ -15,7 +15,7 @@ import { CurrentActor, type AuthenticatedActor } from "../auth/identity.js";
 import { RequireRoles } from "../auth/roles.decorator.js";
 import { RolesGuard } from "../auth/roles.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
-import { verifyPaymentSchema } from "./payment.schemas.js";
+import { reconcilePaymentSchema, verifyPaymentSchema } from "./payment.schemas.js";
 import { PaymentsService } from "./payments.service.js";
 
 @Controller("payments")
@@ -35,6 +35,15 @@ export class PaymentsController {
     @Body(new ZodValidationPipe(verifyPaymentSchema)) body: Parameters<PaymentsService["verifyCheckout"]>[1],
   ) {
     return this.payments.verifyCheckout(actor, body);
+  }
+
+  @Post("bookings/:bookingId/reconcile")
+  reconcile(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("bookingId") bookingId: string,
+    @Body(new ZodValidationPipe(reconcilePaymentSchema)) body: { paymentId: string },
+  ) {
+    return this.payments.reconcilePaymentAttempt(actor, bookingId, body.paymentId);
   }
 }
 

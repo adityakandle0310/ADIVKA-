@@ -226,7 +226,7 @@ export class BookingsService {
         include: { hold: { include: { lines: true } }, payment: true },
       });
       if (!booking) throw new NotFoundException("Booking not found.");
-      if (booking.status !== "PAYMENT_PENDING" || booking.payment?.status !== "CREATED") {
+      if (booking.status !== "PAYMENT_PENDING" || (booking.payment?.status !== "CREATED" && booking.payment?.status !== "FAILED")) {
         throw new ConflictException("A confirmed or paid booking cannot be cancelled until the cancellation and refund policy is approved.");
       }
       await this.releaseHold(tx, booking.hold?.id);
