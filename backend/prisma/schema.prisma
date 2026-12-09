@@ -1,0 +1,463 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  GUEST
+  OWNER
+  ADMIN
+  SUPPORT
+}
+
+enum OwnerVerificationStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_INFORMATION
+}
+
+enum PropertyStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum BookingMode {
+  INSTANT
+  OWNER_APPROVAL
+}
+
+enum BookingStatus {
+  PAYMENT_PENDING
+  PENDING_OWNER_APPROVAL
+  CONFIRMED
+  REJECTED
+  EXPIRED
+  CANCELLED
+  PAYMENT_REVIEW_REQUIRED
+}
+
+enum HoldStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUND_PENDING
+  PARTIALLY_REFUNDED
+  REFUNDED
+  REVIEW_REQUIRED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PENDING_REVIEW
+  SUBMITTED
+  PROCESSED
+  FAILED
+  REJECTED
+}
+
+enum CommissionBasis {
+  ROOM_SUBTOTAL
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+model User {
+  id              String      @id @default(uuid()) @db.Uuid
+  email           String?     @unique
+  phone           String?     @unique
+  displayName     String?
+  role            UserRole    @default(GUEST)
+  provider        String?
+  providerSubject String?
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+  ownerProfile    OwnerProfile?
+  properties      Property[]
+  bookings        Booking[]
+  favourites      Favourite[]
+  notifications   Notification[]
+  supportTickets  SupportTicket[]
+  auditEvents     AuditLog[]  @relation("AuditActor")
+
+  @@unique([provider, providerSubject])
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model OwnerProfile {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  userId               String                  @unique @db.Uuid
+  businessName         String?
+  verificationStatus   OwnerVerificationStatus @default(NOT_SUBMITTED)
+  verificationNote     String?
+  verifiedAt           DateTime?               @db.Timestamptz(3)
+  createdAt            DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                @updatedAt @db.Timestamptz(3)
+  user                 User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  verificationRecords  OwnerVerification[]
+  properties           Property[]
+
+  @@map("owner_profiles")
+}
+
+model OwnerVerification {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  ownerProfileId     String                  @db.Uuid
+  status             OwnerVerificationStatus
+  documentReference  String?
+  reviewedById       String?                 @db.Uuid
+  reviewNote         String?
+  createdAt          DateTime                @default(now()) @db.Timestamptz(3)
+  reviewedAt         DateTime?               @db.Timestamptz(3)
+  ownerProfile       OwnerProfile            @relation(fields: [ownerProfileId], references: [id], onDelete: Restrict)
+
+  @@index([ownerProfileId, createdAt])
+  @@map("owner_verifications")
+}
+
+model Property {
+  id            String        @id @default(uuid()) @db.Uuid
+  ownerProfileId String       @db.Uuid
+  createdById   String        @db.Uuid
+  title         String
+  slug          String        @unique
+  description   String        @db.Text
+  address       String
+  city          String
+  state         String
+  country       String        @default("India")
+  postalCode    String?
+  timezone      String        @default("Asia/Kolkata")
+  latitude      Decimal?      @db.Decimal(9, 6)
+  longitude     Decimal?      @db.Decimal(9, 6)
+  amenities     String[]      @default([])
+  status        PropertyStatus @default(DRAFT)
+  bookingMode   BookingMode   @default(INSTANT)
+  reviewedById  String?       @db.Uuid
+  reviewedAt    DateTime?     @db.Timestamptz(3)
+  reviewNote    String?
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  ownerProfile  OwnerProfile  @relation(fields: [ownerProfileId], references: [id], onDelete: Restrict)
+  createdBy     User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  images        PropertyImage[]
+  roomTypes     RoomType[]
+  favourites    Favourite[]
+  bookings      Booking[]
+
+  @@index([status, city])
+  @@index([ownerProfileId, status])
+  @@map("properties")
+}
+
+model PropertyImage {
+  id          String   @id @default(uuid()) @db.Uuid
+  propertyId  String   @db.Uuid
+  secureUrl   String
+  publicId    String?
+  altText     String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, sortOrder])
+  @@map("property_images")
+}
+
+model RoomType {
+  id                String         @id @default(uuid()) @db.Uuid
+  propertyId        String         @db.Uuid
+  name              String
+  description       String?        @db.Text
+  maxGuests         Int
+  maxRoomsPerBooking Int           @default(1)
+  basePriceMinor    BigInt
+  currency          String         @default("INR") @db.VarChar(3)
+  isActive          Boolean        @default(true)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+  property          Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  inventoryDays     InventoryDay[]
+  holdLines         InventoryHoldLine[]
+  bookingLines      BookingLine[]
+
+  @@index([propertyId, isActive])
+  @@map("room_types")
+}
+
+model InventoryDay {
+  id            String   @id @default(uuid()) @db.Uuid
+  roomTypeId    String   @db.Uuid
+  date          DateTime @db.Date
+  totalUnits    Int
+  reservedUnits Int      @default(0)
+  heldUnits     Int      @default(0)
+  version       Int      @default(0)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  roomType      RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([roomTypeId, date])
+  @@index([date])
+  @@map("inventory_days")
+}
+
+model Booking {
+  id                      String         @id @default(uuid()) @db.Uuid
+  reference               String         @unique
+  guestId                 String         @db.Uuid
+  propertyId              String         @db.Uuid
+  mode                    BookingMode
+  status                  BookingStatus  @default(PAYMENT_PENDING)
+  checkIn                 DateTime       @db.Date
+  checkOut                DateTime       @db.Date
+  guestCount              Int
+  roomCount               Int
+  currency                String         @default("INR") @db.VarChar(3)
+  subtotalMinor           BigInt
+  commissionRateBasisPoints Int          @default(0)
+  commissionBasis         CommissionBasis @default(ROOM_SUBTOTAL)
+  commissionMinor         BigInt         @default(0)
+  totalMinor              BigInt
+  approvalDeadline        DateTime?      @db.Timestamptz(3)
+  idempotencyKey          String
+  createdAt               DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime       @updatedAt @db.Timestamptz(3)
+  guest                   User           @relation(fields: [guestId], references: [id], onDelete: Restrict)
+  property                Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  lines                   BookingLine[]
+  hold                    InventoryHold?
+  payment                 Payment?
+  statusHistory           BookingStatusHistory[]
+  commissionSnapshot      BookingCommissionSnapshot?
+  refunds                 Refund[]
+
+  @@unique([guestId, idempotencyKey])
+  @@index([guestId, createdAt])
+  @@index([propertyId, status, checkIn])
+  @@map("bookings")
+}
+
+model BookingLine {
+  id                  String   @id @default(uuid()) @db.Uuid
+  bookingId           String   @db.Uuid
+  roomTypeId          String   @db.Uuid
+  roomCount           Int
+  nightlyRateMinor    BigInt
+  nights              Int
+  lineTotalMinor      BigInt
+  booking             Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  roomType            RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+
+  @@index([roomTypeId])
+  @@map("booking_lines")
+}
+
+model InventoryHold {
+  id          String     @id @default(uuid()) @db.Uuid
+  bookingId   String     @unique @db.Uuid
+  status      HoldStatus @default(ACTIVE)
+  expiresAt   DateTime   @db.Timestamptz(3)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+  booking     Booking    @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  lines       InventoryHoldLine[]
+
+  @@index([status, expiresAt])
+  @@map("inventory_holds")
+}
+
+model InventoryHoldLine {
+  id          String        @id @default(uuid()) @db.Uuid
+  holdId      String        @db.Uuid
+  roomTypeId  String        @db.Uuid
+  date        DateTime      @db.Date
+  units       Int
+  hold        InventoryHold @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  roomType    RoomType      @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([holdId, roomTypeId, date])
+  @@index([roomTypeId, date])
+  @@map("inventory_hold_lines")
+}
+
+model BookingStatusHistory {
+  id         String        @id @default(uuid()) @db.Uuid
+  bookingId  String        @db.Uuid
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  actorId    String?       @db.Uuid
+  reason     String?
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+  booking    Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  bookingId         String        @unique @db.Uuid
+  provider          String        @default("RAZORPAY")
+  providerOrderId   String?       @unique
+  providerPaymentId String?       @unique
+  orderCreationToken String?      @unique
+  orderCreationExpiresAt DateTime? @db.Timestamptz(3)
+  amountMinor       BigInt
+  currency          String        @default("INR") @db.VarChar(3)
+  status            PaymentStatus @default(CREATED)
+  capturedAt        DateTime?     @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  refunds           Refund[]
+
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+model PaymentWebhookEvent {
+  id              String       @id @default(uuid()) @db.Uuid
+  providerEventId String       @unique
+  eventType       String
+  payloadHash     String
+  status          WebhookStatus @default(RECEIVED)
+  receivedAt      DateTime     @default(now()) @db.Timestamptz(3)
+  processedAt     DateTime?    @db.Timestamptz(3)
+  failureCode     String?
+
+  @@index([status, receivedAt])
+  @@map("payment_webhook_events")
+}
+
+model Refund {
+  id                String       @id @default(uuid()) @db.Uuid
+  bookingId         String       @db.Uuid
+  paymentId         String       @db.Uuid
+  providerRefundId  String?      @unique
+  amountMinor       BigInt
+  currency          String       @default("INR") @db.VarChar(3)
+  status            RefundStatus @default(PENDING_REVIEW)
+  reason            String?
+  requestedById     String?      @db.Uuid
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
+  booking           Booking      @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  payment           Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, status])
+  @@map("refunds")
+}
+
+model CommissionRule {
+  id                String          @id @default(uuid()) @db.Uuid
+  name              String
+  version           Int
+  rateBasisPoints  Int
+  basis             CommissionBasis @default(ROOM_SUBTOTAL)
+  effectiveFrom     DateTime        @db.Timestamptz(3)
+  effectiveTo       DateTime?       @db.Timestamptz(3)
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  snapshots         BookingCommissionSnapshot[]
+
+  @@unique([name, version])
+  @@index([isActive, effectiveFrom, effectiveTo])
+  @@map("commission_rules")
+}
+
+model BookingCommissionSnapshot {
+  id                String          @id @default(uuid()) @db.Uuid
+  bookingId         String          @unique @db.Uuid
+  commissionRuleId  String?         @db.Uuid
+  ruleName          String?
+  ruleVersion       Int?
+  rateBasisPoints  Int
+  basis             CommissionBasis @default(ROOM_SUBTOTAL)
+  basisAmountMinor  BigInt
+  commissionMinor   BigInt
+  currency          String          @default("INR") @db.VarChar(3)
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
+  booking           Booking         @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  commissionRule    CommissionRule? @relation(fields: [commissionRuleId], references: [id], onDelete: Restrict)
+
+  @@map("booking_commission_snapshots")
+}
+
+model Favourite {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  propertyId  String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@index([userId, createdAt])
+  @@map("favourites")
+}
+
+model Notification {
+  id             String   @id @default(uuid()) @db.Uuid
+  recipientId    String   @db.Uuid
+  type           String
+  payload        Json
+  readAt         DateTime? @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  recipient      User     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, createdAt])
+  @@map("notifications")
+}
+
+model SupportTicket {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  subject     String
+  message     String   @db.Text
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("support_tickets")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  action      String
+  resource    String
+  resourceId  String?
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  actor       User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([resource, resourceId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
