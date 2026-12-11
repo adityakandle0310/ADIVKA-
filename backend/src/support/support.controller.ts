@@ -5,24 +5,34 @@ import { CurrentActor, type AuthenticatedActor } from "../auth/identity.js";
 import { RequireRoles } from "../auth/roles.decorator.js";
 import { RolesGuard } from "../auth/roles.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
-import { PrismaService } from "../prisma/prisma.service.js";
-import { supportTicketSchema, supportUpdateSchema } from "./support.schemas.js";
+import { supportMessageSchema, supportTicketSchema, supportUpdateSchema } from "./support.schemas.js";
+import { SupportService } from "./support.service.js";
 
 @Controller("support")
 @UseGuards(AuthenticationGuard, RolesGuard)
 export class SupportController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly support: SupportService) {}
 
   @Post("tickets")
   @RequireRoles(UserRole.GUEST, UserRole.OWNER)
   create(@CurrentActor() actor: AuthenticatedActor, @Body(new ZodValidationPipe(supportTicketSchema)) body: { subject: string; message: string }) {
-    return this.prisma.supportTicket.create({ data: { userId: actor.id, ...body } });
+    return this.support.createTicket(actor, body);
   }
 
   @Get("tickets/mine")
   @RequireRoles(UserRole.GUEST, UserRole.OWNER)
   mine(@CurrentActor() actor: AuthenticatedActor) {
-    return this.prisma.supportTicket.findMany({ where: { userId: actor.id }, orderBy: { createdAt: "desc" } });
+    return this.support.listMine(actor);
+  }
+
+  @Post("tickets/:id/messages")
+  @RequireRoles(UserRole.GUEST, UserRole.OWNER)
+  reply(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(supportMessageSchema)) body: { message: string },
+  ) {
+    return this.support.replyFromUser(actor, id, body);
   }
 }
 
@@ -30,17 +40,24 @@ export class SupportController {
 @UseGuards(AuthenticationGuard, RolesGuard)
 @RequireRoles(UserRole.ADMIN, UserRole.SUPPORT)
 export class AdminSupportController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly support: SupportService) {}
 
   @Get()
   list() {
-    return this.prisma.supportTicket.findMany({ orderBy: { createdAt: "asc" }, include: { user: { select: { id: true, displayName: true } } }, take: 200 });
+    return this.support.listForSupport();
+  }
+
+  @Post(":id/messages")
+  async reply(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(supportMessageSchema)) body: { message: string },
+  ) {
+    return this.support.replyFromSupport(actor, id, body);
   }
 
   @Patch(":id")
-  async update(@CurrentActor() actor: AuthenticatedActor, @Param("id") id: string, @Body(new ZodValidationPipe(supportUpdateSchema)) body: { status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" }) {
-    const updated = await this.prisma.supportTicket.update({ where: { id }, data: body });
-    await this.prisma.auditLog.create({ data: { actorId: actor.id, action: "support_ticket.status_updated", resource: "support_ticket", resourceId: id, metadata: body } });
-    return updated;
+  update(@CurrentActor() actor: AuthenticatedActor, @Param("id") id: string, @Body(new ZodValidationPipe(supportUpdateSchema)) body: { status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" }) {
+    return this.support.updateStatus(actor, id, body);
   }
 }
