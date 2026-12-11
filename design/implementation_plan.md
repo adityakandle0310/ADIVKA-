@@ -43,19 +43,19 @@ Establish the development environment and implement the minimum functional marke
 
 ### 2.1 Repository and Development Environment
 
-- [ ] Inspect existing repository structure and existing application code.
-- [ ] Confirm the package manager and supported runtime versions.
-- [ ] Establish or adapt the monorepo structure.
-- [ ] Configure TypeScript.
-- [ ] Configure pnpm and lockfile.
+- [x] Inspect existing repository structure and existing application code.
+- [x] Confirm the package manager and supported runtime versions.
+- [x] Establish or adapt the monorepo structure.
+- [x] Configure TypeScript.
+- [x] Configure pnpm and lockfile.
 - [ ] Configure linting and formatting.
-- [ ] Configure environment variable validation.
-- [ ] Create safe `.env.example` files.
-- [ ] Configure Docker Compose.
+- [x] Configure environment variable validation.
+- [x] Create safe `.env.example` files.
+- [x] Configure Docker Compose.
 - [ ] Start local PostgreSQL and Redis services.
-- [ ] Configure development scripts.
-- [ ] Add initial README and setup instructions.
-- [ ] Configure GitHub Actions for basic linting, type checking and builds.
+- [x] Configure development scripts.
+- [x] Add initial README and setup instructions.
+- [x] Configure GitHub Actions for basic linting, type checking and builds.
 
 Suggested structure:
 
@@ -81,13 +81,13 @@ Adapt the existing repository instead of blindly recreating files.
 
 ### 2.2 Database and Data Model
 
-- [ ] Configure PostgreSQL.
-- [ ] Configure Prisma ORM.
-- [ ] Create initial Prisma schema.
-- [ ] Configure repeatable database migrations.
-- [ ] Define relationships and constraints.
-- [ ] Create development seed data.
-- [ ] Implement database transaction conventions.
+- [x] Configure PostgreSQL.
+- [x] Configure Prisma ORM.
+- [x] Create initial Prisma schema.
+- [x] Configure repeatable database migrations.
+- [x] Define relationships and constraints.
+- [x] Create development seed data.
+- [x] Implement database transaction conventions.
 
 Core entities:
 
@@ -119,52 +119,52 @@ All financial values must use integer minor units, with explicit currency. Times
 ### 2.3 Authentication and Authorization
 
 - [ ] Integrate managed authentication or an approved session library.
-- [ ] Implement guest, owner and admin roles.
+- [x] Implement guest, owner and admin roles.
 - [ ] Implement account and contact verification.
 - [ ] Implement secure session handling.
 - [ ] Implement account recovery.
-- [ ] Implement role-based authorization.
-- [ ] Implement resource-level ownership checks.
-- [ ] Protect administrative endpoints.
+- [x] Implement role-based authorization.
+- [x] Implement resource-level ownership checks.
+- [x] Protect administrative endpoints.
 - [ ] Test unauthorized access scenarios.
 
 ### 2.4 Owner and Property Management
 
-- [ ] Implement owner registration.
+- [x] Implement owner registration.
 - [ ] Implement owner profile management.
-- [ ] Implement property creation and editing.
+- [x] Implement property creation and editing.
 - [ ] Implement room-type management.
 - [ ] Implement amenities and property policies.
 - [ ] Integrate Cloudinary image uploads.
-- [ ] Implement property verification workflow.
-- [ ] Implement admin approval and publication.
-- [ ] Prevent unverified or unpublished properties from appearing publicly.
-- [ ] Maintain audit events for verification and publication decisions.
+- [x] Implement property verification workflow.
+- [x] Implement admin approval and publication.
+- [x] Prevent unverified or unpublished properties from appearing publicly.
+- [x] Maintain audit events for verification and publication decisions.
 
 ### 2.5 Guest Discovery and Search
 
-- [ ] Implement public property listing.
-- [ ] Implement property detail pages.
-- [ ] Implement destination-based search.
-- [ ] Implement date and guest-count search.
+- [x] Implement public property listing.
+- [x] Implement property detail pages.
+- [x] Implement destination-based search.
+- [x] Implement date and guest-count search.
 - [ ] Implement basic filters and sorting.
-- [ ] Implement pagination.
-- [ ] Add appropriate database indexes.
+- [x] Implement pagination.
+- [x] Add appropriate database indexes.
 - [ ] Display room details, amenities, policies and transparent pricing.
-- [ ] Ensure unpublished properties are excluded from public search.
+- [x] Ensure unpublished properties are excluded from public search.
 
 ### 2.6 Booking and Inventory Management
 
-- [ ] Implement availability validation.
-- [ ] Implement server-side price calculation.
-- [ ] Implement transaction-safe inventory holds.
-- [ ] Implement hold expiration.
+- [x] Implement availability validation.
+- [x] Implement server-side price calculation.
+- [x] Implement transaction-safe inventory holds.
+- [x] Implement hold expiration.
 - [ ] Implement booking state machine.
-- [ ] Implement instant-confirmation mode.
+- [x] Implement instant-confirmation mode.
 - [ ] Implement owner-approval mode.
-- [ ] Implement inventory revalidation before confirmation.
-- [ ] Implement booking history and status visibility.
-- [ ] Record important booking state transitions.
+- [x] Implement inventory revalidation before confirmation.
+- [x] Implement booking history and status visibility.
+- [x] Record important booking state transitions.
 
 Mandatory booking sequence:
 
@@ -196,38 +196,38 @@ The authorization/capture strategy for owner-approved bookings must be validated
 
 ### 2.7 Payment Integration
 
-- [ ] Configure Razorpay sandbox.
-- [ ] Implement server-side order creation.
-- [ ] Implement payment verification.
-- [ ] Implement webhook signature verification.
-- [ ] Implement idempotency.
-- [ ] Maintain separate booking and payment states.
-- [ ] Record payment events.
-- [ ] Handle failed and duplicate webhook events.
-- [ ] Implement basic payment reconciliation.
+- [x] Configure Razorpay sandbox.
+- [x] Implement server-side order creation.
+- [x] Implement payment verification.
+- [x] Implement webhook signature verification.
+- [x] Implement idempotency.
+- [x] Maintain separate booking and payment states.
+- [x] Record payment events.
+- [x] Handle failed and duplicate webhook events.
+- [x] Implement basic payment reconciliation.
 - [ ] Implement refund records and provider references.
-- [ ] Never confirm bookings from browser redirects alone.
+- [x] Never confirm bookings from browser redirects alone.
 
 ### 2.8 Commission Management
 
 - [ ] Implement configurable commission rules.
-- [ ] Record commission rule version.
-- [ ] Define calculation basis.
-- [ ] Calculate applicable commission during booking processing.
-- [ ] Store the applicable commission snapshot per booking.
-- [ ] Record commission amounts and currency.
+- [x] Record commission rule version.
+- [x] Define calculation basis.
+- [x] Calculate applicable commission during booking processing.
+- [x] Store the applicable commission snapshot per booking.
+- [x] Record commission amounts and currency.
 - [ ] Audit commission rule changes.
-- [ ] Prevent future rule changes from rewriting historical booking commission.
+- [x] Prevent future rule changes from rewriting historical booking commission.
 
 ### 2.9 Wishlist, Notifications and Support
 
-- [ ] Implement guest wishlist creation and removal.
+- [x] Implement guest wishlist creation and removal.
 - [ ] Implement essential booking notifications.
 - [ ] Integrate transactional email provider.
 - [ ] Implement notification job processing.
-- [ ] Implement basic support-ticket creation.
+- [x] Implement basic support-ticket creation.
 - [ ] Implement support-ticket status and response handling.
-- [ ] Restrict support access according to assigned roles.
+- [x] Restrict support access according to assigned roles.
 
 ### Phase 1 Deliverables
 
@@ -250,15 +250,15 @@ The authorization/capture strategy for owner-approved bookings must be validated
 
 - [ ] Guest can discover and book a published property.
 - [ ] Owner can manage properties, rooms and inventory.
-- [ ] Admin can verify and publish properties.
+- [x] Admin can verify and publish properties.
 - [ ] Both booking modes work correctly.
-- [ ] Payment is verified server-side.
+- [x] Payment is verified server-side.
 - [ ] Owner-approval bookings remain pending until approval.
 - [ ] Inventory concurrency tests prevent overselling.
-- [ ] Duplicate webhooks do not duplicate financial operations.
-- [ ] Commission snapshots are stored correctly.
-- [ ] Wishlist and support workflows function.
-- [ ] Unauthorized resource access is rejected.
+- [x] Duplicate webhooks do not duplicate financial operations.
+- [x] Commission snapshots are stored correctly.
+- [x] Wishlist and support workflows function.
+- [x] Unauthorized resource access is rejected.
 - [ ] Staging environment is reproducible.
 
 ---
