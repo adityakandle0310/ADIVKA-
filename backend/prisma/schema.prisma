@@ -380,6 +380,8 @@ model CommissionRule {
   effectiveFrom     DateTime        @db.Timestamptz(3)
   effectiveTo       DateTime?       @db.Timestamptz(3)
   isActive          Boolean         @default(true)
+  idempotencyKey    String?         @unique
+  idempotencyHash   String?
   createdAt         DateTime        @default(now()) @db.Timestamptz(3)
   snapshots         BookingCommissionSnapshot[]
 

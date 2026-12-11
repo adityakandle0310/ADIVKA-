@@ -15,6 +15,7 @@ import { PaymentsModule } from "./payments/payments.module.js";
 import { OwnersModule } from "./owners/owners.module.js";
 import { FavouritesModule } from "./favourites/favourites.module.js";
 import { SupportModule } from "./support/support.module.js";
+import { CommissionsModule } from "./commissions/commissions.module.js";
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { SupportModule } from "./support/support.module.js";
     OwnersModule,
     FavouritesModule,
     SupportModule,
+    CommissionsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
