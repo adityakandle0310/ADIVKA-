@@ -8,6 +8,7 @@
 - Added an admin console for commission rule versions and change reasons.
 - Added idempotent rule creation with payload conflict detection, overlap checks, serializable transaction retries, audit records, and response filtering for internal idempotency hashes.
 - Added the forward-only migration for commission idempotency data and service tests for replacement, idempotency replay, payload conflict, and deactivation.
+- Added nightly price-range filters, exact amenity matching, and low/high nightly-price sorting to the public search API and results form.
 - Added the repository audit and updated setup/progress documentation with current evidence and limitations.
 
 The code supports commission rates in basis points against the existing `ROOM_SUBTOTAL` basis. Booking snapshots remain unchanged when future rules change. Tax treatment, owner settlement and payout terms still require business approval before production use.
@@ -19,7 +20,7 @@ The code supports commission rates in basis points against the existing `ROOM_SU
 - `docker compose config --quiet` — passed.
 - `pnpm lint` — passed.
 - `pnpm typecheck` — passed after the production build refreshed Next.js route types.
-- `pnpm test` — passed: 32 backend tests and 5 frontend tests; one PostgreSQL concurrency test skipped because no PostgreSQL service is running locally.
+- `pnpm test` — passed: 35 backend tests and 6 frontend tests; one PostgreSQL concurrency test skipped because no PostgreSQL service is running locally.
 - `pnpm build` — passed for NestJS and Next.js.
 - Migration deployment, seed, Redis readiness and database concurrency remain unverified locally. The CI workflow is configured to perform migration, seed and integration checks against disposable PostgreSQL on push.
 - No Razorpay, Cloudinary, email, SMS, or staging provider was contacted.
@@ -43,7 +44,7 @@ Production authentication is unavailable, so end-to-end authenticated staging ac
 - Owner-approval booking authorization/capture behavior, cancellation eligibility, refund timing and provider refund operations.
 - Notification producers, retryable delivery jobs and a selected email adapter.
 - Multi-message support conversations and support response notifications.
-- Search price/amenity filters and sorting; owner room editing, structured listing policies and additional media lifecycle operations.
+- Property-type filters; owner room editing, structured listing policies and additional media lifecycle operations.
 - Owner KYC and payout workflow, tax/fee policy, admin reporting and audit viewer.
 - Managed staging and production hosting, monitoring, backups and an authenticated end-to-end smoke suite.
 

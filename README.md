@@ -32,7 +32,7 @@ The development seed creates clearly named local Guest, Owner, and Admin identit
 
 ## Implemented application flows
 
-- Live property search, availability checks, and property detail pages.
+- Live property search with nightly price and amenity filters, price sorting, availability checks, and property detail pages.
 - Owner applications, property drafts, room types, inventory ranges, and listing submission.
 - Admin owner verification and property review queues.
 - Serializable booking holds, idempotent booking creation, expiration jobs, and booking history.
