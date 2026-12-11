@@ -51,10 +51,10 @@ This audit checks working behavior and evidence, not merely the presence of a mo
 
 | Requirement | Status | Evidence and gap |
 |---|---|---|
-| Support tickets | PARTIALLY IMPLEMENTED | Guest/owner can create and view a single-message ticket; Admin/Support can list and change its status. There is no response/message history, assignment, owner-related resource scope or status-transition audit transaction. |
+| Support tickets | PARTIALLY IMPLEMENTED | Guest/owner can create tickets and read/reply only to their own conversations; Admin/Support can read threads, reply and change status. A forward-only migration backfills existing opening messages. Status/message writes and audits are transactional; resolved tickets reopen on requester reply and closed tickets reject replies. Assignment, notifications and owner-resource linking remain absent. |
 | Frontend guest flow | PARTIALLY IMPLEMENTED | Search with nightly price/amenity filters and price sorting, property detail, local identity selection, instant booking/checkout, booking history, favourites and ticket submission are wired. Account/auth, policy/pricing transparency, refund status and ticket replies are absent. |
-| Frontend owner/admin flow | PARTIALLY IMPLEMENTED | Owner application, listing creation/review, room creation, inventory, owner booking read-only view and admin owner/property/support status review are wired. Admins can configure commission versions. Approval actions, policy/media management and other financial workflows are absent. |
-| Automated testing | PARTIALLY IMPLEMENTED | `pnpm test` passes 35 backend tests and 6 frontend tests; one PostgreSQL booking concurrency test is skipped without `RUN_DB_INTEGRATION=true` and an isolated test database. Commission service and search schema tests cover selected policy and filter cases. No broad Supertest authorization suite, browser workflow suite, refund/notification tests or security scanner workflow exists. |
+| Frontend owner/admin flow | PARTIALLY IMPLEMENTED | Owner application, listing creation/review, room creation, inventory, owner booking read-only view and admin owner/property review are wired. Admins can configure commission versions and reply in support threads; owners can reply to their own tickets. Approval actions, policy/media management and other financial workflows are absent. |
+| Automated testing | PARTIALLY IMPLEMENTED | `pnpm test` passes 40 backend tests and 6 frontend tests; one PostgreSQL booking concurrency test is skipped without `RUN_DB_INTEGRATION=true` and an isolated test database. Commission, search-schema and support-service tests cover selected rule, filter, ownership, reopen and audit cases. No broad Supertest authorization suite, browser workflow suite, refund/notification tests or security scanner workflow exists. |
 | Security review/testing | PARTIALLY IMPLEMENTED | Global rate limiting, Helmet, CORS, Zod validation, role guards, ownership checks, image validation and webhook signature verification exist. Session security, CSRF, account abuse controls and broad IDOR/privilege tests are absent. |
 
 ## Existing API surface
@@ -62,9 +62,9 @@ This audit checks working behavior and evidence, not merely the presence of a mo
 - Public: `GET /api/v1/properties`, `GET /api/v1/properties/:idOrSlug`, health endpoints.
 - Local identity: `GET /api/v1/auth/dev-users` (disabled outside local development).
 - Owner: `/api/v1/owners/apply`, `/api/v1/owners/me`, `/api/v1/owner/properties` (list/create/update/submit, room create, property image upload and inventory update), `/api/v1/bookings/owner` (read only).
-- Admin/Support: owner review, property pending/approve/reject and support ticket list/status update.
+- Admin/Support: owner review, property pending/approve/reject, support ticket thread/status operations, and audited support replies.
 - Admin commission management: list versions, create a version with an idempotency key, and deactivate a rule; every mutation writes audit history.
-- Guest: booking create/list/detail/cancel, favourites, support create/list, Razorpay order/verify/reconcile.
+- Guest: booking create/list/detail/cancel, favourites, support create/list/reply, Razorpay order/verify/reconcile.
 - Provider: `POST /api/v1/webhooks/razorpay`.
 
 ## Environment evidence and safe boundaries

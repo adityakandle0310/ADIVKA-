@@ -39,7 +39,7 @@ The development seed creates clearly named local Guest, Owner, and Admin identit
 - Razorpay sandbox order creation, signature verification, webhook verification/deduplication, and server-side confirmation of captured payments.
 - Admin-only versioned commission rules with idempotent writes, effective dates, audit history, and immutable booking-time snapshots.
 - Optional server-side Cloudinary image uploads with ownership checks, MIME and file-signature checks, and an 8 MB limit.
-- Guest saved stays and support tickets with owner/admin/support authorization.
+- Guest saved stays and threaded support conversations with owner/admin/support authorization.
 
 Some marketplace decisions still block safe implementation: production authentication provider/session rules; owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and settlement terms; owner KYC and payouts; SMS vendor; and production hosting. Accordingly, production auth, owner-approval checkout, paid-booking cancellation/refunds, and payouts are not exposed. Commission rates can be configured by an administrator, but final tax and settlement terms need review before production use. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
 

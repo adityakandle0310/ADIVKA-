@@ -20,7 +20,7 @@
 - Public search supports city/date/capacity/availability, nightly price bounds, amenity matching, and price sorting.
 - Serializable, idempotent booking holds, inventory expiration worker, provider-backed Razorpay sandbox orders, checkout signature verification, raw-body webhook verification and dedupe, and server-authoritative captured-payment confirmation.
 - Razorpay checkout failure reconciliation that fetches the provider payment before persisting failure/authorization/capture state. Failed retries reuse the booking's existing order; a provider-confirmed capture arriving after cancellation/expiry goes to review.
-- Next.js guest discovery/detail, local identity selection, Razorpay checkout handoff, booking history/details, favourites, and support screens; owner workspace; admin property/owner review and support queue.
+- Next.js guest discovery/detail, local identity selection, Razorpay checkout handoff, booking history/details, favourites, and threaded support conversations; owner workspace; admin property/owner review and support replies.
 - Admin commission-rule screen and API: effective-dated versions, idempotent creation, overlap protection, audited deactivation and unchanged booking snapshots.
 - Setup, environment, security boundary, and known limitation documentation.
 
@@ -28,7 +28,7 @@
 
 - `pnpm db:generate` and `pnpm db:validate` — passed.
 - `pnpm lint`, `pnpm typecheck` and `pnpm build` — passed for backend and frontend.
-- `pnpm test` — passed: backend 35 tests, frontend 6 tests; one PostgreSQL integration test is skipped because PostgreSQL is not running locally. Set `RUN_DB_INTEGRATION=true` only with a dedicated database named with `_test` or `-test`.
+- `pnpm test` — passed: backend 40 tests, frontend 6 tests; one PostgreSQL integration test is skipped because PostgreSQL is not running locally. Set `RUN_DB_INTEGRATION=true` only with a dedicated database named with `_test` or `-test`.
 - `docker compose config --quiet` — passed. Docker Compose is installed, but PostgreSQL and Redis are not running locally.
 - `pnpm dev` — NestJS reported successful startup and mapped the API routes; Next.js reported ready. The follow-up HTTP probes to loopback timed out in this sandbox, so the request-level smoke check is inconclusive.
 - No real external Razorpay webhook delivery was verified as part of this change. Automated signed-payload tests do not prove external delivery. Follow [docs/13-Razorpay-Test-Mode.md](13-Razorpay-Test-Mode.md) to verify an actual Dashboard delivery through a current tunnel URL.
