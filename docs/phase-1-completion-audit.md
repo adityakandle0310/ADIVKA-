@@ -12,7 +12,7 @@ This audit checks working behavior and evidence, not merely the presence of a mo
 | Approved stack and workspace | COMPLETE | Root [`package.json`](../package.json), `pnpm-workspace.yaml`, `frontend/`, and `backend/` use Next.js/React, NestJS, Prisma/PostgreSQL, Redis/BullMQ and TypeScript. |
 | Type checking, linting, environment validation | PARTIALLY IMPLEMENTED | Workspace scripts, ESLint and Zod environment validation exist. No formatter or formatting-check script is configured. |
 | Local PostgreSQL/Redis Compose services | PARTIALLY IMPLEMENTED | [`docker-compose.yml`](../docker-compose.yml) defines health checks, restart behavior and persistent named volumes. `docker compose config --quiet` passes. PostgreSQL and Redis are not running locally, so service readiness and database integration are unverified here. |
-| CI | COMPLETE | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) installs dependencies, deploys migrations and seeds a disposable PostgreSQL database, then runs lint, typecheck, tests and builds. Remote CI for this branch is pending its push. |
+| CI | COMPLETE | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) installs dependencies, deploys migrations and seeds a disposable PostgreSQL database, then runs lint, typecheck, tests and builds. The remote workflow result for this branch was not verified from this environment. |
 | Reproducible staging deployment | NOT IMPLEMENTED | Local setup is documented in [`README.md`](../README.md); no staging deployment configuration, deployed environment, smoke test or recovery evidence exists. |
 
 ## Authentication, accounts and authorization

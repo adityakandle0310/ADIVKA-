@@ -24,6 +24,7 @@ The code supports commission rates in basis points against the existing `ROOM_SU
 - `pnpm test` — passed: 40 backend tests and 6 frontend tests; one PostgreSQL concurrency test skipped because no PostgreSQL service is running locally.
 - `pnpm build` — passed for NestJS and Next.js.
 - Migration deployment, seed, Redis readiness and database concurrency remain unverified locally. The CI workflow is configured to perform migration, seed and integration checks against disposable PostgreSQL on push.
+- The branch was pushed, but its remote CI result was not verified from this environment.
 - No Razorpay, Cloudinary, email, SMS, or staging provider was contacted.
 
 ## Staging readiness
