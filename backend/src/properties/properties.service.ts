@@ -38,31 +38,41 @@ export class PropertiesService {
   ) {}
 
   async search(input: PropertySearchInput) {
-    const where: Prisma.PropertyWhereInput = {
-      status: "APPROVED",
-      ...(input.city ? { city: { contains: input.city, mode: "insensitive" } } : {}),
-      roomTypes: { some: { isActive: true, maxGuests: { gte: input.guests } } },
-    };
     const include = {
       images: { orderBy: { sortOrder: "asc" as const }, take: 1 },
-      roomTypes: { where: { isActive: true, maxGuests: { gte: input.guests } }, select: { basePriceMinor: true, currency: true } },
+      roomTypes: {
+        where: {
+          isActive: true,
+          maxGuests: { gte: input.guests },
+          ...(input.minPriceMinor !== undefined || input.maxPriceMinor !== undefined
+            ? { basePriceMinor: {
+              ...(input.minPriceMinor !== undefined ? { gte: input.minPriceMinor } : {}),
+              ...(input.maxPriceMinor !== undefined ? { lte: input.maxPriceMinor } : {}),
+            } }
+            : {}),
+        },
+        select: { basePriceMinor: true, currency: true },
+      },
     };
-    let rows;
-    let total: number;
-
-    if (input.checkIn && input.checkOut) {
-      const from = asDate(input.checkIn);
-      const to = asDate(input.checkOut);
-      const nights = Math.round((to.getTime() - from.getTime()) / 86_400_000);
-      const cityCondition = input.city ? Prisma.sql`AND p."city" ILIKE ${`%${input.city}%`}` : Prisma.empty;
-      const availabilityCondition = Prisma.sql`
-        p."status" = 'APPROVED'::"PropertyStatus"
-        ${cityCondition}
-        AND EXISTS (
+    const from = input.checkIn ? asDate(input.checkIn) : null;
+    const to = input.checkOut ? asDate(input.checkOut) : null;
+    const nights = from && to ? Math.round((to.getTime() - from.getTime()) / 86_400_000) : null;
+    const cityCondition = input.city ? Prisma.sql`AND p."city" ILIKE ${`%${input.city}%`}` : Prisma.empty;
+    const amenityCondition = input.amenities.length
+      ? Prisma.sql`AND p."amenities" @> ARRAY[${Prisma.join(input.amenities)}]::text[]`
+      : Prisma.empty;
+    const minPriceCondition = input.minPriceMinor !== undefined ? Prisma.sql`AND rt."basePriceMinor" >= ${input.minPriceMinor}` : Prisma.empty;
+    const maxPriceCondition = input.maxPriceMinor !== undefined ? Prisma.sql`AND rt."basePriceMinor" <= ${input.maxPriceMinor}` : Prisma.empty;
+    const matchingRoom = Prisma.sql`
+      rt."isActive" = TRUE
+      AND rt."maxGuests" >= ${input.guests}
+      ${minPriceCondition}
+      ${maxPriceCondition}`;
+    const availabilityCondition = from && to && nights !== null
+      ? Prisma.sql`AND EXISTS (
           SELECT 1 FROM "room_types" rt
           WHERE rt."propertyId" = p."id"
-            AND rt."isActive" = TRUE
-            AND rt."maxGuests" >= ${input.guests}
+            AND ${matchingRoom}
             AND (
               SELECT COUNT(*) FROM "inventory_days" d
               WHERE d."roomTypeId" = rt."id"
@@ -70,28 +80,43 @@ export class PropertiesService {
                 AND d."date" < ${to}::date
                 AND d."totalUnits" - d."reservedUnits" - d."heldUnits" >= ${input.rooms}
             ) = ${nights}
+        )`
+      : Prisma.sql`AND EXISTS (
+          SELECT 1 FROM "room_types" rt
+          WHERE rt."propertyId" = p."id" AND ${matchingRoom}
         )`;
-      const [ids, countRows] = await Promise.all([
-        this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-          SELECT p."id" FROM "properties" p
-          WHERE ${availabilityCondition}
-          ORDER BY p."city" ASC, p."title" ASC
-          OFFSET ${(input.page - 1) * input.pageSize}
-          LIMIT ${input.pageSize}`),
-        this.prisma.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
-          SELECT COUNT(*)::bigint AS "count" FROM "properties" p
-          WHERE ${availabilityCondition}`),
-      ]);
-      rows = ids.length ? await this.prisma.property.findMany({ where: { id: { in: ids.map((row) => row.id) } }, orderBy: [{ city: "asc" }, { title: "asc" }], include }) : [];
-      total = Number(countRows[0]?.count ?? 0n);
-    } else {
-      const [pageRows, count] = await this.prisma.$transaction([
-        this.prisma.property.findMany({ where, orderBy: [{ city: "asc" }, { title: "asc" }], skip: (input.page - 1) * input.pageSize, take: input.pageSize, include }),
-        this.prisma.property.count({ where }),
-      ]);
-      rows = pageRows;
-      total = count;
-    }
+    const sortOrder = input.sort === "price_low"
+      ? Prisma.sql`"startingPrice" ASC, "city" ASC, "title" ASC`
+      : input.sort === "price_high"
+        ? Prisma.sql`"startingPrice" DESC, "city" ASC, "title" ASC`
+        : Prisma.sql`"city" ASC, "title" ASC`;
+    const matches = Prisma.sql`
+      SELECT p."id", p."city", p."title",
+        (SELECT MIN(rt."basePriceMinor") FROM "room_types" rt WHERE rt."propertyId" = p."id" AND ${matchingRoom}) AS "startingPrice"
+      FROM "properties" p
+      WHERE p."status" = 'APPROVED'::"PropertyStatus"
+        ${cityCondition}
+        ${amenityCondition}
+        ${availabilityCondition}`;
+    const [ids, countRows] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        WITH matches AS (${matches})
+        SELECT "id" FROM matches
+        ORDER BY ${sortOrder}
+        OFFSET ${(input.page - 1) * input.pageSize}
+        LIMIT ${input.pageSize}`),
+      this.prisma.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+        SELECT COUNT(*)::bigint AS "count" FROM (${matches}) AS matched_properties`),
+    ]);
+    const pageProperties = ids.length
+      ? await this.prisma.property.findMany({ where: { id: { in: ids.map((row) => row.id) } }, include })
+      : [];
+    const propertiesById = new Map(pageProperties.map((property) => [property.id, property]));
+    const rows = ids.flatMap(({ id }) => {
+      const property = propertiesById.get(id);
+      return property ? [property] : [];
+    });
+    const total = Number(countRows[0]?.count ?? 0n);
 
     return {
       items: rows.map((property) => ({

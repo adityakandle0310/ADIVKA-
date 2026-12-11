@@ -39,10 +39,20 @@ export const propertySearchSchema = z.object({
   checkOut: z.iso.date().optional(),
   guests: z.coerce.number().int().min(1).max(20).default(1),
   rooms: z.coerce.number().int().min(1).max(10).default(1),
+  minPriceMinor: z.coerce.bigint().min(0n).max(10_000_000_000n).optional(),
+  maxPriceMinor: z.coerce.bigint().min(0n).max(10_000_000_000n).optional(),
+  amenities: z.preprocess(
+    (value) => Array.isArray(value) ? value : typeof value === "string" && value.trim() ? value.split(",") : [],
+    z.array(z.string().trim().min(1).max(50)).max(20),
+  ).default([]),
+  sort: z.enum(["recommended", "price_low", "price_high"]).default("recommended"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(40).default(12),
 }).refine((value) => Boolean(value.checkIn) === Boolean(value.checkOut), {
   message: "checkIn and checkOut must be provided together",
+}).refine((value) => value.minPriceMinor === undefined || value.maxPriceMinor === undefined || value.minPriceMinor <= value.maxPriceMinor, {
+  message: "maxPriceMinor must be at least minPriceMinor",
+  path: ["maxPriceMinor"],
 }).refine((value) => !value.checkIn || (value.checkOut as string) > value.checkIn, {
   message: "checkOut must be after checkIn",
   path: ["checkOut"],

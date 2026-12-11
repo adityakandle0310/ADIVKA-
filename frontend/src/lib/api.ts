@@ -37,13 +37,31 @@ export function formatINR(minor: string | number | bigint | null | undefined): s
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
 }
 
-export function buildSearchQuery(values: { city?: string; checkIn?: string; checkOut?: string; guests?: number; rooms?: number }): string {
+export function buildSearchQuery(values: {
+  city?: string;
+  checkIn?: string;
+  checkOut?: string;
+  guests?: number;
+  rooms?: number;
+  minPrice?: string;
+  maxPrice?: string;
+  amenities?: string;
+  sort?: string;
+}): string {
   const params = new URLSearchParams();
   if (values.city?.trim()) params.set("city", values.city.trim());
   if (values.checkIn) params.set("checkIn", values.checkIn);
   if (values.checkOut) params.set("checkOut", values.checkOut);
   if (values.guests) params.set("guests", String(values.guests));
   if (values.rooms) params.set("rooms", String(values.rooms));
+  const priceInMinor = (value?: string) => value && /^\d+$/.test(value.trim()) ? (BigInt(value.trim()) * 100n).toString() : undefined;
+  const minPriceMinor = priceInMinor(values.minPrice);
+  const maxPriceMinor = priceInMinor(values.maxPrice);
+  if (minPriceMinor !== undefined) params.set("minPriceMinor", minPriceMinor);
+  if (maxPriceMinor !== undefined) params.set("maxPriceMinor", maxPriceMinor);
+  const amenities = values.amenities?.split(",").map((amenity) => amenity.trim()).filter(Boolean);
+  if (amenities?.length) params.set("amenities", amenities.join(","));
+  if (values.sort && values.sort !== "recommended") params.set("sort", values.sort);
   return params.toString();
 }
 
