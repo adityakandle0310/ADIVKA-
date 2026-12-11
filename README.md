@@ -37,10 +37,11 @@ The development seed creates clearly named local Guest, Owner, and Admin identit
 - Admin owner verification and property review queues.
 - Serializable booking holds, idempotent booking creation, expiration jobs, and booking history.
 - Razorpay sandbox order creation, signature verification, webhook verification/deduplication, and server-side confirmation of captured payments.
+- Admin-only versioned commission rules with idempotent writes, effective dates, audit history, and immutable booking-time snapshots.
 - Optional server-side Cloudinary image uploads with ownership checks, MIME and file-signature checks, and an 8 MB limit.
 - Guest saved stays and support tickets with owner/admin/support authorization.
 
-Some marketplace decisions still block safe implementation: production authentication provider/session rules; owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and commission terms; owner KYC and payouts; SMS vendor; and production hosting. Accordingly, production auth, owner-approval checkout, paid-booking cancellation/refunds, payouts, and commission-rule editing are not exposed. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
+Some marketplace decisions still block safe implementation: production authentication provider/session rules; owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and settlement terms; owner KYC and payouts; SMS vendor; and production hosting. Accordingly, production auth, owner-approval checkout, paid-booking cancellation/refunds, and payouts are not exposed. Commission rates can be configured by an administrator, but final tax and settlement terms need review before production use. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
 
 Cloudinary uploads require all three backend variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`). Without them, the API returns an explicit unavailable response. No provider account is created by this repository setup.
 
@@ -66,3 +67,5 @@ pnpm build
 Database migration and seed commands require PostgreSQL. The PostgreSQL concurrency test runs only in CI’s disposable `adivka_test` database; local `pnpm test` skips it by default. To run it locally, first point `DATABASE_URL` at a dedicated database whose name ends in `_test` or `-test`, migrate and seed it, then set `RUN_DB_INTEGRATION=true` for `pnpm test`. Readiness and the worker also require Redis. The repository includes a GitHub Actions workflow for dependency installation, Prisma generation and validation, migration and seed, lint, typecheck, tests, and production builds.
 
 See [docs/13-Razorpay-Test-Mode.md](docs/13-Razorpay-Test-Mode.md) for the Test Mode webhook, checkout failure, and verification procedure. See [design/technology.md](design/technology.md), [design/architecture.md](design/architecture.md), [docs/08-Booking-Payment-Workflow.md](docs/08-Booking-Payment-Workflow.md), and [docs/09-Security-Requirements.md](docs/09-Security-Requirements.md) for the approved requirements and constraints. See [docs/implementation-progress.md](docs/implementation-progress.md) for verified results and known gaps.
+
+See [docs/phase-1-completion-audit.md](docs/phase-1-completion-audit.md) for the implementation evidence, checks, and remaining Phase 1 gaps.
