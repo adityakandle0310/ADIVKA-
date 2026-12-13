@@ -1042,6 +1042,65 @@ button:disabled {
 .security-card {
   flex-wrap: wrap;
 }
+.owner-profile-form {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 24px;
+}
+.owner-profile-form .form-field {
+  width: min(100%, 420px);
+}
+.owner-editor,
+.room-editor {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.owner-edit-form {
+  margin-top: 14px;
+}
+.room-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.room-editor-heading p {
+  margin: 3px 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.owner-image-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+}
+.owner-image-item {
+  display: grid;
+  gap: 6px;
+}
+.owner-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.owner-image-actions .button {
+  min-width: 32px;
+  padding: 0 8px;
+}
+.cancellation-rule-row {
+  grid-column: 1/-1;
+  grid-template-columns: minmax(160px, 1fr) 120px minmax(100px, 1fr) 120px auto;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
 .form-error[role="alert"] {
   color: var(--danger);
 }

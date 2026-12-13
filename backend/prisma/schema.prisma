@@ -35,6 +35,17 @@ enum BookingMode {
   OWNER_APPROVAL
 }
 
+enum BedType {
+  SINGLE
+  DOUBLE
+  QUEEN
+  KING
+  TWIN
+  BUNK
+  SOFA_BED
+  OTHER
+}
+
 enum BookingStatus {
   PAYMENT_PENDING
   PENDING_OWNER_APPROVAL
@@ -195,6 +206,7 @@ model Property {
   createdBy     User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
   images        PropertyImage[]
   roomTypes     RoomType[]
+  policies      PropertyPolicy?
   favourites    Favourite[]
   bookings      Booking[]
 
@@ -217,12 +229,50 @@ model PropertyImage {
   @@map("property_images")
 }
 
+model PropertyPolicy {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  propertyId           String                     @unique(map: "property_policies_property_id_key") @map("property_id") @db.Uuid
+  checkInFrom          String?                    @map("check_in_from") @db.VarChar(5)
+  checkInUntil         String?                    @map("check_in_until") @db.VarChar(5)
+  checkOutBy           String?                    @map("check_out_by") @db.VarChar(5)
+  minimumGuestAge      Int?                       @map("minimum_guest_age")
+  childrenAllowed      Boolean?                   @map("children_allowed")
+  petsAllowed          Boolean?                   @map("pets_allowed")
+  smokingAllowed       Boolean?                   @map("smoking_allowed")
+  partiesAllowed       Boolean?                   @map("parties_allowed")
+  quietHoursStart      String?                    @map("quiet_hours_start") @db.VarChar(5)
+  quietHoursEnd        String?                    @map("quiet_hours_end") @db.VarChar(5)
+  requiresGovernmentId Boolean?                   @map("requires_government_id")
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  property             Property                   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  cancellationRules    PropertyCancellationRule[]
+
+  @@map("property_policies")
+}
+
+model PropertyCancellationRule {
+  id                 String         @id @default(uuid()) @db.Uuid
+  propertyPolicyId   String         @map("property_policy_id") @db.Uuid
+  hoursBeforeCheckIn Int            @map("hours_before_check_in")
+  refundBasisPoints  Int            @map("refund_basis_points")
+  sortOrder          Int            @default(0) @map("sort_order")
+  policy             PropertyPolicy @relation(fields: [propertyPolicyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyPolicyId, hoursBeforeCheckIn], map: "property_cancellation_rules_policy_hours_key")
+  @@index([propertyPolicyId, sortOrder], map: "property_cancellation_rules_policy_sort_idx")
+  @@map("property_cancellation_rules")
+}
+
 model RoomType {
   id                String         @id @default(uuid()) @db.Uuid
   propertyId        String         @db.Uuid
   name              String
   description       String?        @db.Text
   maxGuests         Int
+  bedType           BedType?       @map("bed_type")
+  bedCount          Int?           @map("bed_count")
+  amenities         String[]       @default([])
   maxRoomsPerBooking Int           @default(1)
   basePriceMinor    BigInt
   currency          String         @default("INR") @db.VarChar(3)
@@ -271,6 +321,7 @@ model Booking {
   commissionBasis         CommissionBasis @default(ROOM_SUBTOTAL)
   commissionMinor         BigInt         @default(0)
   totalMinor              BigInt
+  policySnapshot          Json?           @map("policy_snapshot")
   approvalDeadline        DateTime?      @db.Timestamptz(3)
   idempotencyKey          String
   createdAt               DateTime       @default(now()) @db.Timestamptz(3)
@@ -298,6 +349,7 @@ model BookingLine {
   nightlyRateMinor    BigInt
   nights              Int
   lineTotalMinor      BigInt
+  roomSnapshot        Json?    @map("room_snapshot")
   booking             Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   roomType            RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Restrict)
 

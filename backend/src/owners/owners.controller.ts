@@ -1,11 +1,15 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { UserRole } from "../generated/prisma/client.js";
 import { AuthenticationGuard } from "../auth/authentication.guard.js";
 import { CurrentActor, type AuthenticatedActor } from "../auth/identity.js";
 import { RequireRoles } from "../auth/roles.decorator.js";
 import { RolesGuard } from "../auth/roles.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
-import { ownerApplicationSchema, ownerReviewSchema } from "./owner.schemas.js";
+import {
+  ownerApplicationSchema,
+  ownerProfileUpdateSchema,
+  ownerReviewSchema,
+} from "./owner.schemas.js";
 import { OwnersService } from "./owners.service.js";
 
 @Controller("owners")
@@ -26,6 +30,15 @@ export class OwnersController {
   @RequireRoles(UserRole.OWNER)
   getMine(@CurrentActor() actor: AuthenticatedActor) {
     return this.owners.getMine(actor);
+  }
+
+  @Patch("me")
+  @RequireRoles(UserRole.OWNER)
+  updateMine(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(ownerProfileUpdateSchema)) body: { businessName: string },
+  ) {
+    return this.owners.updateMine(actor, body.businessName);
   }
 }
 

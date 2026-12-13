@@ -10,6 +10,12 @@ export interface UploadedPropertyImage {
 
 @Injectable()
 export class CloudinaryService {
+  get isConfigured(): boolean {
+    return Boolean(
+      env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET,
+    );
+  }
+
   async uploadPropertyImage(
     file: UploadFileInput,
     propertyId: string,
@@ -53,13 +59,21 @@ export class CloudinaryService {
   }
 
   async deleteImage(publicId: string): Promise<void> {
-    if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) return;
+    if (!this.isConfigured) {
+      throw new ServiceUnavailableException("Cloudinary is not configured for image deletion.");
+    }
     cloudinary.config({
       cloud_name: env.CLOUDINARY_CLOUD_NAME,
       api_key: env.CLOUDINARY_API_KEY,
       api_secret: env.CLOUDINARY_API_SECRET,
       secure: true,
     });
-    await cloudinary.uploader.destroy(publicId, { resource_type: "image", invalidate: true });
+    const result = await cloudinary.uploader.destroy(publicId, {
+      resource_type: "image",
+      invalidate: true,
+    });
+    if (result.result !== "ok" && result.result !== "not found") {
+      throw new ServiceUnavailableException("Cloudinary could not remove the property image.");
+    }
   }
 }

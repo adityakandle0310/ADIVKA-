@@ -12,6 +12,9 @@ interface RoomType {
   name: string;
   description: string | null;
   maxGuests: number;
+  bedType: string | null;
+  bedCount: number | null;
+  amenities: string[];
   maxRoomsPerBooking: number;
   basePriceMinor: string;
   currency: string;
@@ -26,6 +29,20 @@ interface PropertyDetailData {
   state: string;
   amenities: string[];
   bookingMode: "INSTANT" | "OWNER_APPROVAL";
+  policies: {
+    checkInFrom: string | null;
+    checkInUntil: string | null;
+    checkOutBy: string | null;
+    minimumGuestAge: number | null;
+    childrenAllowed: boolean | null;
+    petsAllowed: boolean | null;
+    smokingAllowed: boolean | null;
+    partiesAllowed: boolean | null;
+    quietHoursStart: string | null;
+    quietHoursEnd: string | null;
+    requiresGovernmentId: boolean | null;
+    cancellationRules: Array<{ hoursBeforeCheckIn: number; refundBasisPoints: number }>;
+  } | null;
   images: Array<{ id: string; secureUrl: string; altText: string | null }>;
   roomTypes: RoomType[];
 }
@@ -135,6 +152,31 @@ export function PropertyDetail({
   const estimated = selectedRoom
     ? (BigInt(selectedRoom.basePriceMinor) * BigInt(nights) * BigInt(rooms)).toString()
     : null;
+  const guestRules = property?.policies
+    ? [
+        property.policies.minimumGuestAge !== null
+          ? `Minimum guest age: ${property.policies.minimumGuestAge}`
+          : null,
+        property.policies.childrenAllowed !== null
+          ? `Children ${property.policies.childrenAllowed ? "allowed" : "not allowed"}`
+          : null,
+        property.policies.petsAllowed !== null
+          ? `Pets ${property.policies.petsAllowed ? "allowed" : "not allowed"}`
+          : null,
+        property.policies.smokingAllowed !== null
+          ? `Smoking ${property.policies.smokingAllowed ? "allowed" : "not allowed"}`
+          : null,
+        property.policies.partiesAllowed !== null
+          ? `Parties ${property.policies.partiesAllowed ? "allowed" : "not allowed"}`
+          : null,
+        property.policies.quietHoursStart && property.policies.quietHoursEnd
+          ? `Quiet hours: ${property.policies.quietHoursStart}–${property.policies.quietHoursEnd}`
+          : null,
+        property.policies.requiresGovernmentId !== null
+          ? `Government ID ${property.policies.requiresGovernmentId ? "required" : "not required"}`
+          : null,
+      ].filter((rule): rule is string => Boolean(rule))
+    : [];
 
   async function startBooking() {
     if (!property || !selectedRoom) return;
@@ -371,6 +413,20 @@ export function PropertyDetail({
                       {room.description ||
                         `Up to ${room.maxGuests} guests · ${room.maxRoomsPerBooking} room${room.maxRoomsPerBooking > 1 ? "s" : ""} per booking`}
                     </p>
+                    <p>
+                      {room.bedType && room.bedCount
+                        ? `${room.bedCount} ${room.bedType.toLowerCase().replaceAll("_", " ")} bed${room.bedCount > 1 ? "s" : ""}`
+                        : "Bed configuration not provided"}
+                    </p>
+                    {room.amenities.length > 0 && (
+                      <div className="amenity-list room-amenities">
+                        {room.amenities.map((amenity) => (
+                          <span className="amenity-chip" key={amenity}>
+                            {amenity}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {room.availableUnits !== null && (
                       <p>
                         {room.availableUnits} room{room.availableUnits === 1 ? "" : "s"} currently
@@ -398,6 +454,54 @@ export function PropertyDetail({
               <div className="empty-state">
                 <p>No active rooms have been published for this stay.</p>
               </div>
+            )}
+          </section>
+          <section className="detail-section">
+            <h2>Check-in and house rules</h2>
+            {property.policies ? (
+              <>
+                <p className="muted">
+                  Check-in: {property.policies.checkInFrom ?? "Not specified"}
+                  {property.policies.checkInUntil ? `–${property.policies.checkInUntil}` : ""}
+                  {" · "}Check-out by: {property.policies.checkOutBy ?? "Not specified"}
+                </p>
+                <div className="amenity-list">
+                  {guestRules.length ? (
+                    guestRules.map((rule) => (
+                      <span className="amenity-chip" key={rule}>
+                        {rule}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="muted small">
+                      No additional guest restrictions were specified.
+                    </span>
+                  )}
+                </div>
+                <h3 className="policy-subheading">Cancellation schedule</h3>
+                {property.policies.cancellationRules.length ? (
+                  <ul className="policy-list">
+                    {property.policies.cancellationRules.map((rule) => (
+                      <li key={rule.hoursBeforeCheckIn}>
+                        {rule.hoursBeforeCheckIn === 0
+                          ? "Before check-in"
+                          : `At least ${rule.hoursBeforeCheckIn} hours before check-in`}
+                        : {rule.refundBasisPoints / 100}% of room subtotal
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted small">Cancellation terms were not specified.</p>
+                )}
+                <p className="inline-note">
+                  Cancellation and refund processing is not enabled until the marketplace policy is
+                  approved.
+                </p>
+              </>
+            ) : (
+              <p className="muted">
+                This property has not provided structured check-in or house rules.
+              </p>
             )}
           </section>
           <section className="detail-section">
@@ -467,10 +571,14 @@ export function PropertyDetail({
           </label>
           <div className="booking-total">
             <span>
-              Estimated room total · {nights} night{nights === 1 ? "" : "s"}
+              Room subtotal · {nights} night{nights === 1 ? "" : "s"}
             </span>
             <strong>{formatINR(estimated)}</strong>
           </div>
+          <p className="muted small">
+            Taxes and other fees are not included in this estimate because no approved tax/fee rules
+            are configured.
+          </p>
           <button
             className="button button-primary"
             disabled={!selectedRoom || checkoutBusy}

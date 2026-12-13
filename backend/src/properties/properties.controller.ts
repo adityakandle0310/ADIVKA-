@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -22,15 +23,20 @@ import { MAX_PROPERTY_IMAGE_BYTES, type UploadFileInput } from "../cloudinary/im
 import {
   inventoryRangeSchema,
   propertyCreateSchema,
+  propertyImageOrderSchema,
   propertyReviewSchema,
+  propertyPolicyUpdateSchema,
   propertySearchSchema,
   propertyUpdateSchema,
   roomTypeCreateSchema,
+  roomTypeUpdateSchema,
   type InventoryRangeInput,
   type PropertyCreateInput,
   type PropertySearchInput,
   type PropertyUpdateInput,
+  type PropertyPolicyUpdateInput,
   type RoomTypeCreateInput,
+  type RoomTypeUpdateInput,
 } from "./property.schemas.js";
 import { PropertiesService } from "./properties.service.js";
 
@@ -95,6 +101,45 @@ export class OwnerPropertiesController {
     return this.properties.addRoomType(actor, propertyId, body);
   }
 
+  @Patch(":id/withdraw")
+  withdraw(@CurrentActor() actor: AuthenticatedActor, @Param("id") propertyId: string) {
+    return this.properties.withdraw(actor, propertyId);
+  }
+
+  @Patch("room-types/:roomTypeId")
+  updateRoomType(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("roomTypeId") roomTypeId: string,
+    @Body(new ZodValidationPipe(roomTypeUpdateSchema)) body: RoomTypeUpdateInput,
+  ) {
+    return this.properties.updateRoomType(actor, roomTypeId, body);
+  }
+
+  @Post("room-types/:roomTypeId/deactivate")
+  deactivateRoomType(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("roomTypeId") roomTypeId: string,
+  ) {
+    return this.properties.deactivateRoomType(actor, roomTypeId);
+  }
+
+  @Post("room-types/:roomTypeId/activate")
+  activateRoomType(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("roomTypeId") roomTypeId: string,
+  ) {
+    return this.properties.activateRoomType(actor, roomTypeId);
+  }
+
+  @Put(":id/policies")
+  updatePolicies(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("id") propertyId: string,
+    @Body(new ZodValidationPipe(propertyPolicyUpdateSchema)) body: PropertyPolicyUpdateInput,
+  ) {
+    return this.properties.updatePolicies(actor, propertyId, body);
+  }
+
   @Post(":id/images")
   @UseInterceptors(
     FileInterceptor("image", {
@@ -108,6 +153,24 @@ export class OwnerPropertiesController {
     @Body("altText") altText?: string,
   ) {
     return this.properties.addImage(actor, propertyId, file, altText);
+  }
+
+  @Put(":id/images/order")
+  reorderImages(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("id") propertyId: string,
+    @Body(new ZodValidationPipe(propertyImageOrderSchema)) body: { imageIds: string[] },
+  ) {
+    return this.properties.reorderImages(actor, propertyId, body.imageIds);
+  }
+
+  @Delete(":id/images/:imageId")
+  removeImage(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("id") propertyId: string,
+    @Param("imageId") imageId: string,
+  ) {
+    return this.properties.removeImage(actor, propertyId, imageId);
   }
 
   @Put("/room-types/:roomTypeId/inventory")

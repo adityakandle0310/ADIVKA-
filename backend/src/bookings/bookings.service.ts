@@ -57,7 +57,12 @@ export class BookingsService {
       throw new ConflictException("A booking must be between 1 and 30 nights.");
 
     const [property, roomType] = await Promise.all([
-      this.prisma.property.findFirst({ where: { id: input.propertyId, status: "APPROVED" } }),
+      this.prisma.property.findFirst({
+        where: { id: input.propertyId, status: "APPROVED" },
+        include: {
+          policies: { include: { cancellationRules: { orderBy: { sortOrder: "asc" } } } },
+        },
+      }),
       this.prisma.roomType.findFirst({
         where: { id: input.roomTypeId, propertyId: input.propertyId, isActive: true },
       }),
@@ -128,6 +133,25 @@ export class BookingsService {
                 commissionBasis: commissionRule.basis,
                 commissionMinor,
                 totalMinor: subtotalMinor,
+                policySnapshot: property.policies
+                  ? {
+                      checkInFrom: property.policies.checkInFrom,
+                      checkInUntil: property.policies.checkInUntil,
+                      checkOutBy: property.policies.checkOutBy,
+                      minimumGuestAge: property.policies.minimumGuestAge,
+                      childrenAllowed: property.policies.childrenAllowed,
+                      petsAllowed: property.policies.petsAllowed,
+                      smokingAllowed: property.policies.smokingAllowed,
+                      partiesAllowed: property.policies.partiesAllowed,
+                      quietHoursStart: property.policies.quietHoursStart,
+                      quietHoursEnd: property.policies.quietHoursEnd,
+                      requiresGovernmentId: property.policies.requiresGovernmentId,
+                      cancellationRules: property.policies.cancellationRules.map((rule) => ({
+                        hoursBeforeCheckIn: rule.hoursBeforeCheckIn,
+                        refundBasisPoints: rule.refundBasisPoints,
+                      })),
+                    }
+                  : Prisma.JsonNull,
                 idempotencyKey,
                 lines: {
                   create: {
@@ -136,6 +160,15 @@ export class BookingsService {
                     nightlyRateMinor: roomType.basePriceMinor,
                     nights: nights.length,
                     lineTotalMinor: subtotalMinor,
+                    roomSnapshot: {
+                      name: roomType.name,
+                      description: roomType.description,
+                      maxGuests: roomType.maxGuests,
+                      bedType: roomType.bedType,
+                      bedCount: roomType.bedCount,
+                      amenities: roomType.amenities,
+                      currency: roomType.currency,
+                    },
                   },
                 },
                 hold: {

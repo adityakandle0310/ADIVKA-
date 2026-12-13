@@ -16,8 +16,10 @@ import type {
   InventoryRangeInput,
   PropertyCreateInput,
   PropertySearchInput,
+  PropertyPolicyUpdateInput,
   PropertyUpdateInput,
   RoomTypeCreateInput,
+  RoomTypeUpdateInput,
 } from "./property.schemas.js";
 
 function asDate(date: string): Date {
@@ -181,6 +183,9 @@ export class PropertiesService {
                 : false,
           },
         },
+        policies: {
+          include: { cancellationRules: { orderBy: { sortOrder: "asc" } } },
+        },
       },
     });
     if (!property) throw new NotFoundException("Property not found.");
@@ -209,7 +214,11 @@ export class PropertiesService {
     return this.prisma.property.findMany({
       where: { ownerProfileId },
       orderBy: { updatedAt: "desc" },
-      include: { images: { orderBy: { sortOrder: "asc" } }, roomTypes: true },
+      include: {
+        images: { orderBy: { sortOrder: "asc" } },
+        roomTypes: true,
+        policies: { include: { cancellationRules: { orderBy: { sortOrder: "asc" } } } },
+      },
     });
   }
 
@@ -254,12 +263,39 @@ export class PropertiesService {
 
   async submit(actor: AuthenticatedActor, id: string) {
     const property = await this.getOwnedProperty(actor, id);
+    if (property.bookingMode === "OWNER_APPROVAL") {
+      throw new ConflictException(
+        "Owner-approval listings cannot be published until the payment authorization and refund policy is approved.",
+      );
+    }
     const owner = await this.prisma.ownerProfile.findUnique({
       where: { id: property.ownerProfileId },
     });
     if (owner?.verificationStatus !== "APPROVED") {
       throw new ConflictException(
         "Owner verification must be approved before submitting a property.",
+      );
+    }
+    const [activeRoomTypes, policies] = await Promise.all([
+      this.prisma.roomType.count({ where: { propertyId: id, isActive: true } }),
+      this.prisma.propertyPolicy.findUnique({
+        where: { propertyId: id },
+        include: { cancellationRules: true },
+      }),
+    ]);
+    if (activeRoomTypes === 0) {
+      throw new ConflictException(
+        "Add at least one active room type before submitting a property.",
+      );
+    }
+    if (
+      !policies?.checkInFrom ||
+      !policies.checkInUntil ||
+      !policies.checkOutBy ||
+      policies.cancellationRules.length === 0
+    ) {
+      throw new ConflictException(
+        "Set check-in, check-out, and cancellation terms before submitting a property.",
       );
     }
     const updated = await this.prisma.property.update({
@@ -277,17 +313,167 @@ export class PropertiesService {
 
   async addRoomType(actor: AuthenticatedActor, propertyId: string, input: RoomTypeCreateInput) {
     const property = await this.getOwnedProperty(actor, propertyId);
-    if (property.status === "APPROVED")
-      throw new ConflictException("Approved listings must be withdrawn before room changes.");
+    if (property.status === "APPROVED" || property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before adding room types.");
+    }
     return this.prisma.roomType.create({
       data: {
         propertyId,
         name: input.name,
         description: input.description,
         maxGuests: input.maxGuests,
+        bedType: input.bedType,
+        bedCount: input.bedCount,
+        amenities: input.amenities,
         maxRoomsPerBooking: input.maxRoomsPerBooking,
         basePriceMinor: input.basePriceMinor,
       },
+    });
+  }
+
+  async withdraw(actor: AuthenticatedActor, propertyId: string) {
+    const property = await this.getOwnedProperty(actor, propertyId);
+    if (property.status === "DRAFT") {
+      throw new ConflictException("This property is already a draft.");
+    }
+    const updated = await this.prisma.property.update({
+      where: { id: propertyId },
+      data: { status: "DRAFT", reviewNote: null, reviewedById: null, reviewedAt: null },
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "property.withdrawn",
+      resource: "property",
+      resourceId: propertyId,
+    });
+    return updated;
+  }
+
+  async updateRoomType(actor: AuthenticatedActor, roomTypeId: string, input: RoomTypeUpdateInput) {
+    const room = await this.prisma.roomType.findUnique({
+      where: { id: roomTypeId },
+      include: { property: true },
+    });
+    if (!room) throw new NotFoundException("Room type not found.");
+    if (room.property.ownerProfileId !== this.ownerId(actor)) {
+      throw new ForbiddenException("You do not own this room type.");
+    }
+    if (room.property.status === "APPROVED" || room.property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before changing room details.");
+    }
+    const updated = await this.prisma.roomType.update({ where: { id: roomTypeId }, data: input });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "room_type.updated",
+      resource: "room_type",
+      resourceId: roomTypeId,
+      metadata: { propertyId: room.propertyId },
+    });
+    return updated;
+  }
+
+  async deactivateRoomType(actor: AuthenticatedActor, roomTypeId: string) {
+    const room = await this.prisma.roomType.findUnique({
+      where: { id: roomTypeId },
+      include: { property: true },
+    });
+    if (!room) throw new NotFoundException("Room type not found.");
+    if (room.property.ownerProfileId !== this.ownerId(actor)) {
+      throw new ForbiddenException("You do not own this room type.");
+    }
+    if (room.property.status === "APPROVED" || room.property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before changing room availability.");
+    }
+    if (!room.isActive) return { id: room.id, isActive: false };
+
+    const updated = await this.prisma.roomType.update({
+      where: { id: roomTypeId },
+      data: { isActive: false },
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "room_type.deactivated",
+      resource: "room_type",
+      resourceId: roomTypeId,
+      metadata: { propertyId: room.propertyId },
+    });
+    return updated;
+  }
+
+  async activateRoomType(actor: AuthenticatedActor, roomTypeId: string) {
+    const room = await this.prisma.roomType.findUnique({
+      where: { id: roomTypeId },
+      include: { property: true },
+    });
+    if (!room) throw new NotFoundException("Room type not found.");
+    if (room.property.ownerProfileId !== this.ownerId(actor)) {
+      throw new ForbiddenException("You do not own this room type.");
+    }
+    if (room.property.status === "APPROVED" || room.property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before changing room availability.");
+    }
+    if (room.isActive) return { id: room.id, isActive: true };
+
+    const updated = await this.prisma.roomType.update({
+      where: { id: roomTypeId },
+      data: { isActive: true },
+    });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "room_type.activated",
+      resource: "room_type",
+      resourceId: roomTypeId,
+      metadata: { propertyId: room.propertyId },
+    });
+    return updated;
+  }
+
+  async updatePolicies(
+    actor: AuthenticatedActor,
+    propertyId: string,
+    input: PropertyPolicyUpdateInput,
+  ) {
+    const property = await this.getOwnedProperty(actor, propertyId);
+    if (property.status === "APPROVED" || property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before changing property policies.");
+    }
+
+    const { cancellationRules, ...policyData } = input;
+    return this.prisma.$transaction(async (tx) => {
+      const policy = await tx.propertyPolicy.upsert({
+        where: { propertyId },
+        create: { propertyId, ...policyData },
+        update: policyData,
+      });
+      await tx.propertyCancellationRule.deleteMany({ where: { propertyPolicyId: policy.id } });
+      if (cancellationRules.length) {
+        await tx.propertyCancellationRule.createMany({
+          data: cancellationRules.map((rule, sortOrder) => ({
+            propertyPolicyId: policy.id,
+            ...rule,
+            sortOrder,
+          })),
+        });
+      }
+      const updated = await tx.propertyPolicy.findUniqueOrThrow({
+        where: { id: policy.id },
+        include: { cancellationRules: { orderBy: { sortOrder: "asc" } } },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "property.policies_updated",
+          resource: "property",
+          resourceId: propertyId,
+          metadata: {
+            checkInFrom: input.checkInFrom,
+            checkInUntil: input.checkInUntil,
+            checkOutBy: input.checkOutBy,
+            cancellationRuleCount: cancellationRules.length,
+          },
+        },
+      });
+      return updated;
     });
   }
 
@@ -341,6 +527,76 @@ export class PropertiesService {
       metadata: { propertyId },
     });
     return image;
+  }
+
+  async reorderImages(actor: AuthenticatedActor, propertyId: string, imageIds: string[]) {
+    const property = await this.getOwnedProperty(actor, propertyId);
+    if (property.status === "APPROVED" || property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before changing its photographs.");
+    }
+    if (new Set(imageIds).size !== imageIds.length) {
+      throw new BadRequestException("Each property photograph can appear only once in the order.");
+    }
+    const images = await this.prisma.propertyImage.findMany({
+      where: { propertyId, id: { in: imageIds } },
+      select: { id: true },
+    });
+    if (images.length !== imageIds.length) {
+      throw new BadRequestException(
+        "The image order must include only this property's photographs.",
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const [sortOrder, id] of imageIds.entries()) {
+        await tx.propertyImage.update({ where: { id }, data: { sortOrder } });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "property.images_reordered",
+          resource: "property",
+          resourceId: propertyId,
+          metadata: { imageCount: imageIds.length },
+        },
+      });
+    });
+    return this.prisma.propertyImage.findMany({
+      where: { propertyId },
+      orderBy: { sortOrder: "asc" },
+    });
+  }
+
+  async removeImage(actor: AuthenticatedActor, propertyId: string, imageId: string) {
+    const property = await this.getOwnedProperty(actor, propertyId);
+    if (property.status === "APPROVED" || property.status === "PENDING_REVIEW") {
+      throw new ConflictException("Withdraw the listing before changing its photographs.");
+    }
+    const image = await this.prisma.propertyImage.findFirst({ where: { id: imageId, propertyId } });
+    if (!image) throw new NotFoundException("Property image not found.");
+    if (image.publicId) await this.cloudinary.deleteImage(image.publicId);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.propertyImage.delete({ where: { id: image.id } });
+      const remaining = await tx.propertyImage.findMany({
+        where: { propertyId },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: { id: true },
+      });
+      for (const [sortOrder, remainingImage] of remaining.entries()) {
+        await tx.propertyImage.update({ where: { id: remainingImage.id }, data: { sortOrder } });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "property.image_removed",
+          resource: "property_image",
+          resourceId: image.id,
+          metadata: { propertyId },
+        },
+      });
+    });
+    return { id: image.id, deleted: true };
   }
 
   async updateInventory(actor: AuthenticatedActor, roomTypeId: string, input: InventoryRangeInput) {

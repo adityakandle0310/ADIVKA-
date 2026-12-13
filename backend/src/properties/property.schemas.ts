@@ -20,9 +20,73 @@ export const roomTypeCreateSchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().max(2_000).optional(),
   maxGuests: z.number().int().min(1).max(20),
+  bedType: z.enum(["SINGLE", "DOUBLE", "QUEEN", "KING", "TWIN", "BUNK", "SOFA_BED", "OTHER"]),
+  bedCount: z.number().int().min(1).max(8),
+  amenities: z.array(z.string().trim().min(1).max(50)).max(30).default([]),
   maxRoomsPerBooking: z.number().int().min(1).max(10).default(1),
   basePriceMinor: z.coerce.bigint().positive().max(10_000_000_000n),
 });
+
+export const roomTypeUpdateSchema = roomTypeCreateSchema.partial();
+
+const clockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+export const propertyPolicyUpdateSchema = z
+  .object({
+    checkInFrom: clockTimeSchema.nullable(),
+    checkInUntil: clockTimeSchema.nullable(),
+    checkOutBy: clockTimeSchema.nullable(),
+    minimumGuestAge: z.number().int().min(0).max(100).nullable(),
+    childrenAllowed: z.boolean().nullable(),
+    petsAllowed: z.boolean().nullable(),
+    smokingAllowed: z.boolean().nullable(),
+    partiesAllowed: z.boolean().nullable(),
+    quietHoursStart: clockTimeSchema.nullable(),
+    quietHoursEnd: clockTimeSchema.nullable(),
+    requiresGovernmentId: z.boolean().nullable(),
+    cancellationRules: z
+      .array(
+        z.object({
+          hoursBeforeCheckIn: z.number().int().min(0).max(720),
+          refundBasisPoints: z.number().int().min(0).max(10_000),
+        }),
+      )
+      .max(10),
+  })
+  .refine((policy) => Boolean(policy.checkInFrom) === Boolean(policy.checkInUntil), {
+    message: "Set both check-in times or leave both blank",
+    path: ["checkInUntil"],
+  })
+  .refine((policy) => Boolean(policy.quietHoursStart) === Boolean(policy.quietHoursEnd), {
+    message: "Set both quiet-hour times or leave both blank",
+    path: ["quietHoursEnd"],
+  })
+  .refine(
+    (policy) =>
+      !policy.checkInFrom || !policy.checkInUntil || policy.checkInFrom < policy.checkInUntil,
+    { message: "Check-in end must be after check-in start", path: ["checkInUntil"] },
+  )
+  .refine(
+    (policy) =>
+      new Set(policy.cancellationRules.map((rule) => rule.hoursBeforeCheckIn)).size ===
+      policy.cancellationRules.length,
+    { message: "Cancellation thresholds must be unique", path: ["cancellationRules"] },
+  )
+  .refine(
+    (policy) => {
+      const rules = [...policy.cancellationRules].sort(
+        (left, right) => left.hoursBeforeCheckIn - right.hoursBeforeCheckIn,
+      );
+      return rules.every(
+        (rule, index) =>
+          index === 0 || rule.refundBasisPoints >= rules[index - 1]!.refundBasisPoints,
+      );
+    },
+    {
+      message: "Refund percentages must not decrease as the cancellation window gets longer",
+      path: ["cancellationRules"],
+    },
+  );
 
 export const inventoryRangeSchema = z
   .object({
@@ -93,8 +157,14 @@ export const propertyReviewSchema = z.object({
   note: z.string().trim().min(3).max(1_000),
 });
 
+export const propertyImageOrderSchema = z.object({
+  imageIds: z.array(z.uuid()).min(1).max(20),
+});
+
 export type PropertyCreateInput = z.infer<typeof propertyCreateSchema>;
 export type PropertyUpdateInput = z.infer<typeof propertyUpdateSchema>;
 export type RoomTypeCreateInput = z.infer<typeof roomTypeCreateSchema>;
+export type RoomTypeUpdateInput = z.infer<typeof roomTypeUpdateSchema>;
+export type PropertyPolicyUpdateInput = z.infer<typeof propertyPolicyUpdateSchema>;
 export type InventoryRangeInput = z.infer<typeof inventoryRangeSchema>;
 export type PropertySearchInput = z.infer<typeof propertySearchSchema>;

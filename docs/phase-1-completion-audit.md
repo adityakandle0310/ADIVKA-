@@ -1,6 +1,6 @@
 # ADIVKA Phase 1 Completion Audit
 
-**Audit date:** 2026-12-11 | **Baseline commit:** `c67a487` (`main`) | **Completion branch:** `codex/phase-1-completion`
+**Audit date:** 2026-12-13 | **Baseline commit:** `c67a487` (`main`) | **Completion branch:** `codex/phase-1-completion`
 **Scope:** Baseline repository plus the implementation currently on the completion branch.
 
 This audit checks working behavior and evidence, not merely the presence of a model or screen. “Complete” means implemented in this repository; it does not imply an external provider or local infrastructure was exercised. Provider, business-policy, and environment blockers are called out separately.
@@ -10,7 +10,7 @@ This audit checks working behavior and evidence, not merely the presence of a mo
 | Requirement | Status | Evidence and gap |
 |---|---|---|
 | Approved stack and workspace | COMPLETE | Root [`package.json`](../package.json), `pnpm-workspace.yaml`, `frontend/`, and `backend/` use Next.js/React, NestJS, Prisma/PostgreSQL, Redis/BullMQ and TypeScript. |
-| Type checking, linting, environment validation | PARTIALLY IMPLEMENTED | Workspace scripts, ESLint and Zod environment validation exist. No formatter or formatting-check script is configured. |
+| Type checking, linting, environment validation | COMPLETE | Workspace scripts, ESLint, Prettier, `format`/`format:check`, CI formatting check, and Zod environment validation are configured. Local checks pass. |
 | Local PostgreSQL/Redis Compose services | PARTIALLY IMPLEMENTED | [`docker-compose.yml`](../docker-compose.yml) defines health checks, restart behavior and persistent named volumes. `docker compose config --quiet` passes. PostgreSQL and Redis are not running locally, so service readiness and database integration are unverified here. |
 | CI | COMPLETE | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) installs dependencies, deploys migrations and seeds a disposable PostgreSQL database, then runs lint, typecheck, tests and builds. The remote workflow result for this branch was not verified from this environment. |
 | Reproducible staging deployment | NOT IMPLEMENTED | Local setup is documented in [`README.md`](../README.md); no staging deployment configuration, deployed environment, smoke test or recovery evidence exists. |
@@ -19,21 +19,21 @@ This audit checks working behavior and evidence, not merely the presence of a mo
 
 | Requirement | Status | Evidence and gap |
 |---|---|---|
-| Registration, login, logout, current user | NOT IMPLEMENTED | [`auth.controller.ts`](../backend/src/auth/auth.controller.ts) only exposes local development identities. There are no account credentials, login/logout or current-user endpoints. |
-| Secure sessions, CSRF and revocation | NOT IMPLEMENTED | [`authentication.guard.ts`](../backend/src/auth/authentication.guard.ts) trusts `x-dev-user-id` outside production when development auth is enabled. The frontend persists the selected local identity in `localStorage` in [`identity.tsx`](../frontend/src/lib/identity.tsx). Production auth intentionally returns unavailable. |
-| Contact verification and account recovery | NOT IMPLEMENTED | No verification, recovery-token, OTP, email-provider or session tables/flows exist. Email/SMS provider choice remains open in [`design/architecture.md`](../design/architecture.md) and [`docs/00-Confirmed-Business-Decisions.md`](00-Confirmed-Business-Decisions.md). |
+| Registration, login, logout, current user | PARTIALLY IMPLEMENTED | Email/password account flows and server-validated identity are implemented. The production database migration and Redis sessions were not exercised because local PostgreSQL/Redis are stopped. |
+| Secure sessions, CSRF and revocation | PARTIALLY IMPLEMENTED | `express-session`/Redis sessions, HttpOnly cookies, session regeneration, CSRF validation, auth-version revocation, and focused unauthorized/CSRF unit tests exist. Runtime service verification and broader Supertest/IDOR coverage remain outstanding. |
+| Contact verification and account recovery | PARTIALLY IMPLEMENTED | One-use expiring hashed verification/recovery tokens, phone OTP attempt limits, rate limits, enumeration protection, and frontend flows exist. Resend/Twilio credentials and live delivery are unverified; SMS is disabled by default. |
 | Role and resource authorization | PARTIALLY IMPLEMENTED | Nest guards enforce local database roles on owner/admin routes, and owner property queries scope by owner profile. There is no production identity source or automated broad authorization suite. |
 
 ## Marketplace, discovery and media
 
 | Requirement | Status | Evidence and gap |
 |---|---|---|
-| Owner profiles and verification | PARTIALLY IMPLEMENTED | [`owners.controller.ts`](../backend/src/owners/owners.controller.ts) supports applying, viewing own profile and admin review. Contact verification, profile editing, KYC evidence and production onboarding are absent. |
+| Owner profiles and verification | PARTIALLY IMPLEMENTED | Owners can edit pending profile business names with audit history; finalized verified details are locked. Account contact verification exists. KYC evidence and production onboarding remain absent. |
 | Property lifecycle | PARTIALLY IMPLEMENTED | [`properties.controller.ts`](../backend/src/properties/properties.controller.ts) supports owner list/create/update/submit and admin approve/reject. Unpublish/withdrawal, structured policies, check-in/out rules, property types and verification evidence are absent. |
-| Room types | PARTIALLY IMPLEMENTED | Owners can add room types and inventory. Edit, deactivate, bed configuration, room amenities/policies and date-specific rate plans are absent. |
-| Cloudinary media | PARTIALLY IMPLEMENTED | [`cloudinary.service.ts`](../backend/src/cloudinary/cloudinary.service.ts) and `image-validation.ts` support authenticated property image upload, MIME/signature and 8 MB checks, Cloudinary persistence and orphan cleanup. Provider calls are unavailable without credentials; room images, reorder and owner-authorized deletion are absent. |
+| Room types | PARTIALLY IMPLEMENTED | Owners can add/edit/reactivate/soft-deactivate room types with bed configuration and amenities; historical booking lines remain linked. Room-specific image support and date-specific rate plans are absent. |
+| Cloudinary media | PARTIALLY IMPLEMENTED | Property uploads validate MIME/signatures/size, check ownership, and persist provider references. Owner-authorized image ordering and deletion are implemented. Provider calls are unverified without credentials; room images and orphan-cleanup retries remain absent. |
 | Search filters and sorting | PARTIALLY IMPLEMENTED | [`property.schemas.ts`](../backend/src/properties/property.schemas.ts), `PropertiesService.search`, and the results form now support city, dates, guests, rooms, availability, nightly price bounds, amenity matching, price sorting, and pagination. Property type is not represented in the schema. |
-| Public details and transparent pricing | PARTIALLY IMPLEMENTED | Public listing/detail endpoints return approved properties, images, room capacity, amenities, nightly base price and date availability. No configured taxes/fees, cancellation policy, property/room policy snapshot or booking quote endpoint exists. Tax behavior must remain undecided until reviewed. |
+| Public details and transparent pricing | PARTIALLY IMPLEMENTED | Public detail pages include structured check-in/out, house rules, room bed setup, room amenities, owner-entered cancellation tiers, and nightly room subtotals. Booking snapshots preserve room/policy values. A server quote endpoint and approved tax/fee configuration do not exist; tax treatment remains undecided. |
 
 ## Booking, inventory and finance
 

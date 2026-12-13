@@ -55,6 +55,33 @@ export class OwnersService {
     return profile;
   }
 
+  async updateMine(actor: AuthenticatedActor, businessName: string) {
+    const profile = await this.prisma.ownerProfile.findUnique({ where: { userId: actor.id } });
+    if (!profile) throw new NotFoundException("Owner profile not found.");
+    if (profile.verificationStatus === "APPROVED" || profile.verificationStatus === "REJECTED") {
+      throw new ConflictException(
+        "A finalized owner profile cannot be changed here. Contact support to request a review.",
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.ownerProfile.update({
+        where: { id: profile.id },
+        data: { businessName },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "owner.profile_updated",
+          resource: "owner_profile",
+          resourceId: profile.id,
+          metadata: { previousBusinessName: profile.businessName, businessName },
+        },
+      });
+      return updated;
+    });
+  }
+
   pending() {
     return this.prisma.ownerProfile.findMany({
       where: { verificationStatus: { in: ["PENDING", "NEEDS_INFORMATION"] } },
