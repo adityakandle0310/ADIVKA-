@@ -11,6 +11,7 @@ import { AuditService } from "../common/audit.service.js";
 import { env } from "../config/env.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { CreateBookingInput } from "./booking.schemas.js";
+import { bookingNotificationRecipients } from "../notifications/booking-notification.js";
 
 const DAY_MS = 86_400_000;
 
@@ -213,6 +214,26 @@ export class BookingsService {
               include: { lines: true, payment: true, hold: true, commissionSnapshot: true },
             });
 
+            const owner = await tx.ownerProfile.findUnique({
+              where: { id: property.ownerProfileId },
+              select: { userId: true },
+            });
+            await tx.notification.createMany({
+              data: bookingNotificationRecipients({
+                bookingId: created.id,
+                type: "BOOKING_CREATED",
+                guestId: actor.id,
+                ownerUserId: owner?.userId ?? null,
+                reference,
+                propertyTitle: property.title,
+                checkIn: input.checkIn,
+                checkOut: input.checkOut,
+                totalMinor: subtotalMinor.toString(),
+                currency: roomType.currency,
+              }),
+              skipDuplicates: true,
+            });
+
             await tx.auditLog.create({
               data: {
                 actorId: actor.id,
@@ -293,7 +314,11 @@ export class BookingsService {
       async (tx) => {
         const booking = await tx.booking.findFirst({
           where: { id, guestId: actor.id },
-          include: { hold: { include: { lines: true } }, payment: true },
+          include: {
+            hold: { include: { lines: true } },
+            payment: true,
+            property: { include: { ownerProfile: { select: { userId: true } } } },
+          },
         });
         if (!booking) throw new NotFoundException("Booking not found.");
         if (
@@ -322,6 +347,21 @@ export class BookingsService {
             resource: "booking",
             resourceId: id,
           },
+        });
+        await tx.notification.createMany({
+          data: bookingNotificationRecipients({
+            bookingId: booking.id,
+            type: "BOOKING_CANCELLED",
+            guestId: booking.guestId,
+            ownerUserId: booking.property.ownerProfile.userId,
+            reference: booking.reference,
+            propertyTitle: booking.property.title,
+            checkIn: booking.checkIn.toISOString().slice(0, 10),
+            checkOut: booking.checkOut.toISOString().slice(0, 10),
+            totalMinor: booking.totalMinor.toString(),
+            currency: booking.currency,
+          }),
+          skipDuplicates: true,
         });
         return updated;
       },

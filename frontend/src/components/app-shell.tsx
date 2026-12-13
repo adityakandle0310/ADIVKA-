@@ -20,7 +20,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(identity?.role === "ADMIN" || identity?.role === "SUPPORT"
       ? [{ href: "/admin", label: "Operations" }]
       : []),
-    ...(identity ? [{ href: "/support", label: "Support" }] : []),
+    ...(identity
+      ? [
+          { href: "/account/notifications", label: "Notifications" },
+          { href: "/support", label: "Support" },
+        ]
+      : []),
     ...(identity && !isDevelopmentIdentity
       ? [{ href: "/account/security", label: "Account" }]
       : []),

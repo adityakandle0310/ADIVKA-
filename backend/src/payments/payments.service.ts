@@ -14,6 +14,7 @@ import { AuditService } from "../common/audit.service.js";
 import { env } from "../config/env.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { bookingNotificationRecipients } from "../notifications/booking-notification.js";
 import { verifyCheckoutSignature, verifyWebhookSignature } from "./payment-signatures.js";
 
 interface RazorpayPaymentEntity {
@@ -548,7 +549,14 @@ export class PaymentsService {
         where: input.orderId
           ? { providerOrderId: input.orderId }
           : { providerPaymentId: input.paymentId },
-        include: { booking: { include: { hold: { include: { lines: true } } } } },
+        include: {
+          booking: {
+            include: {
+              hold: { include: { lines: true } },
+              property: { include: { ownerProfile: { select: { userId: true } } } },
+            },
+          },
+        },
       });
       if (!payment) return "UNMATCHED_PAYMENT_REVIEW";
       if (input.orderId && payment.providerOrderId !== input.orderId)
@@ -707,6 +715,23 @@ export class PaymentsService {
           resourceId: booking.id,
           metadata: { source: input.source },
         },
+      });
+      await tx.notification.createMany({
+        data: bookingNotificationRecipients({
+          bookingId: booking.id,
+          type: "BOOKING_CONFIRMED",
+          guestId: booking.guestId,
+          ownerUserId: booking.property?.ownerProfile?.userId ?? null,
+          reference: booking.reference ?? booking.id,
+          propertyTitle: booking.property?.title ?? "Your stay",
+          checkIn:
+            booking.checkIn instanceof Date ? booking.checkIn.toISOString().slice(0, 10) : "",
+          checkOut:
+            booking.checkOut instanceof Date ? booking.checkOut.toISOString().slice(0, 10) : "",
+          totalMinor: booking.totalMinor?.toString() ?? payment.amountMinor.toString(),
+          currency: booking.currency,
+        }),
+        skipDuplicates: true,
       });
       return "CONFIRMED";
     };

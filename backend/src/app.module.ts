@@ -17,6 +17,7 @@ import { OwnersModule } from "./owners/owners.module.js";
 import { FavouritesModule } from "./favourites/favourites.module.js";
 import { SupportModule } from "./support/support.module.js";
 import { CommissionsModule } from "./commissions/commissions.module.js";
+import { NotificationsModule } from "./notifications/notifications.module.js";
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { CommissionsModule } from "./commissions/commissions.module.js";
     FavouritesModule,
     SupportModule,
     CommissionsModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

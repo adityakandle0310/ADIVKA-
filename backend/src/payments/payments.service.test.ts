@@ -149,6 +149,7 @@ function createHarness() {
       }),
     },
     bookingStatusHistory: { create: vi.fn(async () => ({})) },
+    notification: { createMany: vi.fn(async () => ({ count: 1 })) },
     auditLog: { create: vi.fn(async () => ({})) },
     inventoryDay: {
       findMany: vi.fn(async () => [{ ...line, heldUnits: 1 }]),

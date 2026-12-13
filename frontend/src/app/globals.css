@@ -1101,6 +1101,28 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.notification-list {
+  display: grid;
+  gap: 12px;
+}
+.notification-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+}
+.notification-card.unread {
+  border-color: #b9cbbd;
+  background: #f5f8f3;
+}
+.notification-card p {
+  margin: 5px 0;
+  font-size: 13px;
+}
 .form-error[role="alert"] {
   color: var(--danger);
 }

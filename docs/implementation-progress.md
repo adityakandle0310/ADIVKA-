@@ -64,6 +64,15 @@
 - Added forward-only migration `20261213160000_owner_profiles_rooms_policies`. It has not been executed because PostgreSQL is stopped locally.
 - Owner-approval listings remain unpublished pending approved payment authorization and refund rules. Tax and fee calculations remain blocked pending explicit approved rates and treatment.
 
+## Booking notifications continuation — 2026-12-13
+
+- Added transactional, idempotent guest/owner notifications for checkout start, captured-payment confirmation, unpaid cancellation, and hold expiry.
+- Extended BullMQ with a pending-notification dispatcher and retryable Resend delivery. Delivery status and attempts are persisted; provider idempotency keys protect retries after ambiguous outcomes.
+- Added authenticated recipient-scoped notification listing/read APIs and an account notifications page.
+- Added forward-only migration `20261213170000_booking_notifications`; it has not been executed because PostgreSQL is stopped locally.
+- Added notification template, event-idempotency, cross-account read, and HTTP authorization tests. Current verification: backend 71 passed / 1 PostgreSQL integration skipped; frontend 6 passed. Type checks, ESLint, Prettier, Prisma validation, and backend build pass. Worker runtime and Resend delivery are unverified because Redis is stopped and no provider credentials were configured.
+- Owner-approval and refund notifications remain incomplete while those financial flows are blocked by unresolved policy decisions.
+
 ## Next milestone
 
-Push this branch and review CI against its disposable PostgreSQL service, including migration, seed and the concurrent inventory test. Finish production authentication, booking approval/refund, notification delivery, support replies, staging infrastructure, KYC and payout workflows before claiming Phase 1 complete.
+Push this branch and review CI against its disposable PostgreSQL service, including migrations, seed and the concurrent inventory test. Finish owner-approval/refund policy, approved tax/fee rules, staging infrastructure, KYC and payout workflows before claiming Phase 1 complete.

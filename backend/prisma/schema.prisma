@@ -94,6 +94,14 @@ enum WebhookStatus {
   FAILED
 }
 
+enum NotificationDeliveryStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+  SKIPPED
+}
+
 enum AuthTokenPurpose {
   EMAIL_VERIFICATION
   PHONE_VERIFICATION
@@ -504,15 +512,22 @@ model Favourite {
 }
 
 model Notification {
-  id             String   @id @default(uuid()) @db.Uuid
-  recipientId    String   @db.Uuid
+  id             String                   @id @default(uuid()) @db.Uuid
+  recipientId    String                   @db.Uuid
   type           String
   payload        Json
-  readAt         DateTime? @db.Timestamptz(3)
-  createdAt      DateTime @default(now()) @db.Timestamptz(3)
-  recipient      User     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  idempotencyKey String?                  @unique(map: "notifications_idempotency_key_key") @map("idempotency_key")
+  deliveryStatus NotificationDeliveryStatus @default(PENDING) @map("delivery_status")
+  attempts       Int                      @default(0)
+  processingAt   DateTime?                @map("processing_at") @db.Timestamptz(3)
+  deliveredAt    DateTime?                @map("delivered_at") @db.Timestamptz(3)
+  failureCode    String?                  @map("failure_code")
+  readAt         DateTime?                @db.Timestamptz(3)
+  createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
+  recipient      User                     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@index([recipientId, createdAt])
+  @@index([deliveryStatus, createdAt], map: "notifications_delivery_status_created_at_idx")
   @@map("notifications")
 }
 

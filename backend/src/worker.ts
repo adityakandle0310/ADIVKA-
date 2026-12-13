@@ -4,12 +4,120 @@ import { Redis } from "ioredis";
 import { Prisma } from "./generated/prisma/client.js";
 import { env } from "./config/env.js";
 import { PrismaService } from "./prisma/prisma.service.js";
+import { EmailDeliveryService } from "./auth/email-delivery.service.js";
+import { bookingNotificationRecipients } from "./notifications/booking-notification.js";
+import { notificationEmail } from "./notifications/notification-email.js";
 
 const queueName = "adivka-marketplace-jobs";
 const prisma = new PrismaService();
 const queueConnection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 const workerConnection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null });
 const queue = new Queue(queueName, { connection: queueConnection });
+const emailDelivery = new EmailDeliveryService();
+
+async function dispatchPendingNotifications(): Promise<{ queued: number }> {
+  await prisma.notification.updateMany({
+    where: {
+      deliveryStatus: "PROCESSING",
+      processingAt: { lt: new Date(Date.now() - 15 * 60_000) },
+    },
+    data: {
+      deliveryStatus: "PENDING",
+      processingAt: null,
+      failureCode: "delivery_worker_restarted",
+    },
+  });
+  const notifications = await prisma.notification.findMany({
+    where: { deliveryStatus: "PENDING" },
+    orderBy: { createdAt: "asc" },
+    take: 50,
+    select: { id: true },
+  });
+  for (const notification of notifications) {
+    await queue.add(
+      "deliver-notification",
+      { notificationId: notification.id },
+      {
+        jobId: `notification-${notification.id}`,
+        attempts: 5,
+        backoff: { type: "exponential", delay: 1_000 },
+        removeOnComplete: 1_000,
+        removeOnFail: 5_000,
+      },
+    );
+  }
+  return { queued: notifications.length };
+}
+
+async function deliverNotification(notificationId: string): Promise<{ delivered: boolean }> {
+  const claimed = await prisma.notification.updateMany({
+    where: { id: notificationId, deliveryStatus: "PENDING" },
+    data: { deliveryStatus: "PROCESSING", processingAt: new Date(), attempts: { increment: 1 } },
+  });
+  if (claimed.count !== 1) return { delivered: false };
+
+  const notification = await prisma.notification.findUnique({
+    where: { id: notificationId },
+    include: { recipient: { select: { email: true } } },
+  });
+  if (!notification) return { delivered: false };
+
+  if (!emailDelivery.isConfigured || !notification.recipient.email) {
+    await prisma.notification.update({
+      where: { id: notificationId },
+      data: {
+        deliveryStatus: "SKIPPED",
+        processingAt: null,
+        failureCode: notification.recipient.email
+          ? "email_provider_not_configured"
+          : "recipient_email_missing",
+      },
+    });
+    return { delivered: false };
+  }
+
+  const message = notificationEmail(notification.type, notification.payload);
+  if (!message) {
+    await prisma.notification.update({
+      where: { id: notificationId },
+      data: {
+        deliveryStatus: "SKIPPED",
+        processingAt: null,
+        failureCode: "unsupported_notification_type",
+      },
+    });
+    return { delivered: false };
+  }
+
+  try {
+    await emailDelivery.send(
+      notification.recipient.email,
+      message.subject,
+      message.text,
+      notification.idempotencyKey ?? notification.id,
+    );
+    await prisma.notification.update({
+      where: { id: notificationId },
+      data: {
+        deliveryStatus: "DELIVERED",
+        deliveredAt: new Date(),
+        processingAt: null,
+        failureCode: null,
+      },
+    });
+    return { delivered: true };
+  } catch (error) {
+    await prisma.notification.updateMany({
+      where: { id: notificationId, deliveryStatus: "PROCESSING" },
+      data: {
+        deliveryStatus: "PENDING",
+        processingAt: null,
+        failureCode: "provider_delivery_failed",
+      },
+    });
+    throw error;
+  }
+}
 
 async function expireHolds(): Promise<{ expired: number }> {
   const candidates = await prisma.inventoryHold.findMany({
@@ -25,7 +133,15 @@ async function expireHolds(): Promise<{ expired: number }> {
       async (tx) => {
         const hold = await tx.inventoryHold.findUnique({
           where: { id: candidate.id },
-          include: { lines: true, booking: { include: { payment: true } } },
+          include: {
+            lines: true,
+            booking: {
+              include: {
+                payment: true,
+                property: { include: { ownerProfile: { select: { userId: true } } } },
+              },
+            },
+          },
         });
         if (!hold || hold.status !== "ACTIVE" || hold.expiresAt > new Date()) return false;
 
@@ -50,6 +166,21 @@ async function expireHolds(): Promise<{ expired: number }> {
               toStatus: "EXPIRED",
               reason: "Inventory hold expired.",
             },
+          });
+          await tx.notification.createMany({
+            data: bookingNotificationRecipients({
+              bookingId: hold.bookingId,
+              type: "BOOKING_EXPIRED",
+              guestId: hold.booking.guestId,
+              ownerUserId: hold.booking.property.ownerProfile.userId,
+              reference: hold.booking.reference,
+              propertyTitle: hold.booking.property.title,
+              checkIn: hold.booking.checkIn.toISOString().slice(0, 10),
+              checkOut: hold.booking.checkOut.toISOString().slice(0, 10),
+              totalMinor: hold.booking.totalMinor.toString(),
+              currency: hold.booking.currency,
+            }),
+            skipDuplicates: true,
           });
         } else if (
           hold.booking.payment?.status === "CAPTURED" &&
@@ -86,6 +217,10 @@ async function expireHolds(): Promise<{ expired: number }> {
 
 async function processJob(job: Job): Promise<unknown> {
   if (job.name === "expire-inventory-holds") return expireHolds();
+  if (job.name === "dispatch-notifications") return dispatchPendingNotifications();
+  if (job.name === "deliver-notification") {
+    return deliverNotification((job.data as { notificationId: string }).notificationId);
+  }
   return { skipped: true, reason: "Unknown job name" };
 }
 
@@ -94,6 +229,11 @@ async function start(): Promise<void> {
     "inventory-hold-expiration",
     { every: 60_000 },
     { name: "expire-inventory-holds", data: {} },
+  );
+  await queue.upsertJobScheduler(
+    "notification-delivery-dispatch",
+    { every: 15_000 },
+    { name: "dispatch-notifications", data: {} },
   );
   const worker = new Worker(queueName, processJob, {
     connection: workerConnection,
@@ -112,6 +252,23 @@ async function start(): Promise<void> {
       }),
     ),
   );
+  worker.on("failed", (job) => {
+    if (
+      !job ||
+      job.name !== "deliver-notification" ||
+      job.attemptsMade < Number(job.opts.attempts ?? 1)
+    )
+      return;
+    const notificationId = (job.data as { notificationId: string }).notificationId;
+    void prisma.notification.updateMany({
+      where: { id: notificationId, deliveryStatus: "PENDING" },
+      data: {
+        deliveryStatus: "FAILED",
+        failureCode: "provider_delivery_failed",
+        processingAt: null,
+      },
+    });
+  });
   console.info(JSON.stringify({ event: "worker.ready", queue: queueName }));
 
   const shutdown = async () => {
