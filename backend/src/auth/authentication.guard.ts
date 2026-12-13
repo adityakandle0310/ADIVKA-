@@ -1,9 +1,4 @@
-import {
-  CanActivate,
-  Injectable,
-  ServiceUnavailableException,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { CanActivate, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import type { Request } from "express";
 import { env } from "../config/env.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -33,12 +28,27 @@ export class AuthenticationGuard implements CanActivate {
       return true;
     }
 
-    if (env.NODE_ENV === "production") {
-      throw new ServiceUnavailableException(
-        "No production identity provider has been approved or configured.",
-      );
+    const session = request.session;
+    if (!session?.userId || session.authVersion === undefined) {
+      throw new UnauthorizedException("Sign in to continue.");
     }
 
-    throw new UnauthorizedException("No identity provider is configured.");
+    const user = await this.prisma.user.findUnique({
+      where: { id: session.userId },
+      include: { ownerProfile: true },
+    });
+    if (!user?.isActive || user.authVersion !== session.authVersion) {
+      throw new UnauthorizedException("The session is invalid or has expired.");
+    }
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException("Verify your email address before using this account.");
+    }
+
+    request.actor = {
+      id: user.id,
+      role: user.role,
+      ownerProfileId: user.ownerProfile?.id ?? null,
+    };
+    return true;
   }
 }

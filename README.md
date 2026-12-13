@@ -30,6 +30,8 @@ The web app is at `http://127.0.0.1:3000`, the API at `http://127.0.0.1:4000/api
 
 The development seed creates clearly named local Guest, Owner, and Admin identities, one approved sample property, nightly inventory, and a zero-rate development commission rule. In local mode, select an identity in the site header. The API reads its actual role from the database. This adapter is disabled in production and is not a production sign-in system.
 
+Email/password account registration and sign-in are also available at `/login`. Verification and password recovery messages require Resend credentials; SMS verification remains disabled until Twilio is configured. Seeded local identities remain available for exercising guest, owner, admin, and support role flows.
+
 ## Implemented application flows
 
 - Live property search with nightly price and amenity filters, price sorting, availability checks, and property detail pages.
@@ -41,17 +43,17 @@ The development seed creates clearly named local Guest, Owner, and Admin identit
 - Optional server-side Cloudinary image uploads with ownership checks, MIME and file-signature checks, and an 8 MB limit.
 - Guest saved stays and threaded support conversations with owner/admin/support authorization.
 
-Some marketplace decisions still block safe implementation: production authentication provider/session rules; owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and settlement terms; owner KYC and payouts; SMS vendor; and production hosting. Accordingly, production auth, owner-approval checkout, paid-booking cancellation/refunds, and payouts are not exposed. Commission rates can be configured by an administrator, but final tax and settlement terms need review before production use. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
+Production account authentication now uses database-backed Argon2id credentials, `express-session` with Redis storage, HttpOnly cookies, CSRF protection and session-version revocation. Resend is the configured transactional-email adapter for verification and account recovery; production startup requires its credentials. SMS remains disabled until a Twilio account is configured. Other marketplace decisions still block safe implementation: owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and settlement terms; owner KYC and payouts; and production hosting. Accordingly, owner-approval checkout, paid-booking cancellation/refunds, and payouts are not exposed. Commission rates can be configured by an administrator, but final tax and settlement terms need review before production use. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
 
 Cloudinary uploads require all three backend variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`). Without them, the API returns an explicit unavailable response. No provider account is created by this repository setup.
 
 ## Environment variable names
 
-Backend: `NODE_ENV`, `API_PORT`, `WEB_ORIGIN`, `DATABASE_URL`, `REDIS_URL`, `DEV_AUTH_ENABLED`, `INVENTORY_HOLD_MINUTES`, `RAZORPAY_CAPTURE_AUTHORIZED`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+Backend: `NODE_ENV`, `API_PORT`, `WEB_ORIGIN`, `DATABASE_URL`, `REDIS_URL`, `DEV_AUTH_ENABLED`, `AUTH_SESSION_SECRET`, `AUTH_SESSION_HOURS`, `AUTH_COOKIE_SAME_SITE`, `RESEND_API_KEY`, `EMAIL_FROM`, `SMS_PROVIDER`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `INVENTORY_HOLD_MINUTES`, `RAZORPAY_CAPTURE_AUTHORIZED`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
 
 Frontend: `NEXT_PUBLIC_API_URL`.
 
-Production configuration must explicitly set `DATABASE_URL`, `REDIS_URL`, `WEB_ORIGIN`, and `INVENTORY_HOLD_MINUTES`. Production identity remains unavailable until an authentication provider is approved and implemented. Never put payment or Cloudinary secrets in `NEXT_PUBLIC_*` variables.
+Production configuration must explicitly set `DATABASE_URL`, `REDIS_URL`, `WEB_ORIGIN`, `INVENTORY_HOLD_MINUTES`, `AUTH_SESSION_SECRET`, `RESEND_API_KEY`, and `EMAIL_FROM`; set `DEV_AUTH_ENABLED=false`. Configure `SMS_PROVIDER=twilio` and all three `TWILIO_*` values only after SMS credentials are provisioned. Never put authentication, payment or Cloudinary secrets in `NEXT_PUBLIC_*` variables.
 
 ## Quality checks
 

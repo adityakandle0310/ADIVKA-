@@ -6,7 +6,8 @@ import { useIdentity } from "@/lib/identity";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { identities, identity, selectIdentity, loading, error } = useIdentity();
+  const { identities, identity, isDevelopmentIdentity, selectIdentity, logout, loading, error } =
+    useIdentity();
   const links = [
     { href: "/search", label: "Explore" },
     ...(identity?.role === "GUEST"
@@ -20,6 +21,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? [{ href: "/admin", label: "Operations" }]
       : []),
     ...(identity ? [{ href: "/support", label: "Support" }] : []),
+    ...(identity && !isDevelopmentIdentity
+      ? [{ href: "/account/security", label: "Account" }]
+      : []),
   ];
 
   return (
@@ -46,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="identity-area">
             {loading ? (
               <span className="muted small">Connecting local API…</span>
-            ) : identities.length > 0 ? (
+            ) : isDevelopmentIdentity && identities.length > 0 ? (
               <label className="identity-select-label">
                 <span className="sr-only">Local development identity</span>
                 <select
@@ -61,6 +65,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ))}
                 </select>
               </label>
+            ) : identity ? (
+              <div className="identity-actions">
+                <span className="muted small">
+                  {identity.displayName ?? identity.name ?? identity.email ?? "Signed in"}
+                </span>
+                <button
+                  className="button button-outline button-small"
+                  type="button"
+                  onClick={() => void logout()}
+                >
+                  Sign out
+                </button>
+              </div>
             ) : (
               <Link className="button button-outline button-small" href="/login">
                 Sign in

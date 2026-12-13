@@ -3,6 +3,30 @@ export const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:40
   "",
 );
 
+let csrfTokenRequest: Promise<string> | null = null;
+
+async function csrfToken(): Promise<string> {
+  if (!csrfTokenRequest) {
+    csrfTokenRequest = fetch(`${API_BASE}/auth/csrf`, {
+      credentials: "include",
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        if (!response.ok)
+          throw new ApiError("Could not initialize secure request protection.", response.status);
+        const value: unknown = await response.json();
+        if (typeof value !== "string")
+          throw new ApiError("Could not initialize secure request protection.", response.status);
+        return value;
+      })
+      .catch((error: unknown) => {
+        csrfTokenRequest = null;
+        throw error;
+      });
+  }
+  return csrfTokenRequest;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -35,9 +59,25 @@ export async function apiFetch<T>(
   const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   if (init.body && !isFormData && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json");
-  if (options.identity !== false && typeof window !== "undefined") {
+  const accountSessionSelected =
+    typeof window !== "undefined" &&
+    window.localStorage.getItem("adivka.accountSession") === "true";
+  if (
+    options.identity !== false &&
+    process.env.NODE_ENV !== "production" &&
+    !accountSessionSelected &&
+    typeof window !== "undefined"
+  ) {
     const identityId = window.localStorage.getItem("adivka.devIdentity");
     if (identityId) headers.set("x-dev-user-id", identityId);
+  }
+  const method = (init.method ?? (init.body ? "POST" : "GET")).toUpperCase();
+  if (
+    !["GET", "HEAD", "OPTIONS"].includes(method) &&
+    typeof window !== "undefined" &&
+    !headers.has("x-dev-user-id")
+  ) {
+    headers.set("x-csrf-token", await csrfToken());
   }
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -48,6 +88,13 @@ export async function apiFetch<T>(
   const payload: unknown =
     response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok) throw new ApiError(apiErrorMessage(payload), response.status);
+  if (["/auth/login", "/auth/register"].includes(path) && typeof window !== "undefined") {
+    window.localStorage.setItem("adivka.accountSession", "true");
+  }
+  if (path === "/auth/logout" && typeof window !== "undefined") {
+    window.localStorage.removeItem("adivka.accountSession");
+  }
+  if (["/auth/login", "/auth/register", "/auth/logout"].includes(path)) csrfTokenRequest = null;
   return payload as T;
 }
 
@@ -110,6 +157,11 @@ export interface PropertySummary {
 
 export interface LocalIdentity {
   id: string;
-  name: string;
+  name?: string;
+  displayName?: string | null;
   role: "GUEST" | "OWNER" | "ADMIN" | "SUPPORT";
+  email?: string | null;
+  phone?: string | null;
+  emailVerifiedAt?: string | null;
+  phoneVerifiedAt?: string | null;
 }

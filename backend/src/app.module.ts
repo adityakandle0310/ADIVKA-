@@ -6,6 +6,7 @@ import { HttpExceptionFilter } from "./common/http-exception.filter.js";
 import { RequestLoggingInterceptor } from "./common/request-logging.interceptor.js";
 import { BigIntSerializationInterceptor } from "./common/bigint-serialization.interceptor.js";
 import { AuthModule } from "./auth/auth.module.js";
+import { CsrfGuard } from "./auth/csrf.guard.js";
 import { HealthModule } from "./health/health.module.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
 import { AuditModule } from "./common/audit.module.js";
@@ -35,6 +36,7 @@ import { CommissionsModule } from "./commissions/commissions.module.js";
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: CsrfGuard },
     HttpExceptionFilter,
     RequestLoggingInterceptor,
     BigIntSerializationInterceptor,

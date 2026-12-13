@@ -111,6 +111,12 @@ button:disabled {
   min-width: 145px;
   text-align: right;
 }
+.identity-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
 .identity-select-label select {
   max-width: 180px;
   border: 1px solid var(--line);
@@ -980,6 +986,64 @@ button:disabled {
 .login-card p {
   color: var(--muted);
   font-size: 13px;
+}
+.auth-form {
+  display: grid;
+  gap: 15px;
+  margin-top: 20px;
+}
+.auth-form .form-field small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.auth-submit {
+  width: 100%;
+}
+.auth-secondary-actions,
+.auth-mode-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.auth-mode-links button,
+.auth-mode-links a {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--forest);
+  font-size: 12px;
+  font-weight: 700;
+}
+.form-success {
+  color: #27613a !important;
+}
+.security-card,
+.security-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.security-card h2,
+.security-heading h2 {
+  margin: 0;
+  font:
+    22px Georgia,
+    serif;
+}
+.security-card p,
+.security-heading p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.security-card {
+  flex-wrap: wrap;
+}
+.form-error[role="alert"] {
+  color: var(--danger);
 }
 .badge-row {
   display: flex;
