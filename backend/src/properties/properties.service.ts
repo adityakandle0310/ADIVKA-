@@ -25,7 +25,12 @@ function asDate(date: string): Date {
 }
 
 function slugify(value: string): string {
-  const base = value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
+  const base = value
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 70);
   return `${base || "property"}-${randomBytes(3).toString("hex")}`;
 }
 
@@ -45,10 +50,12 @@ export class PropertiesService {
           isActive: true,
           maxGuests: { gte: input.guests },
           ...(input.minPriceMinor !== undefined || input.maxPriceMinor !== undefined
-            ? { basePriceMinor: {
-              ...(input.minPriceMinor !== undefined ? { gte: input.minPriceMinor } : {}),
-              ...(input.maxPriceMinor !== undefined ? { lte: input.maxPriceMinor } : {}),
-            } }
+            ? {
+                basePriceMinor: {
+                  ...(input.minPriceMinor !== undefined ? { gte: input.minPriceMinor } : {}),
+                  ...(input.maxPriceMinor !== undefined ? { lte: input.maxPriceMinor } : {}),
+                },
+              }
             : {}),
         },
         select: { basePriceMinor: true, currency: true },
@@ -57,19 +64,28 @@ export class PropertiesService {
     const from = input.checkIn ? asDate(input.checkIn) : null;
     const to = input.checkOut ? asDate(input.checkOut) : null;
     const nights = from && to ? Math.round((to.getTime() - from.getTime()) / 86_400_000) : null;
-    const cityCondition = input.city ? Prisma.sql`AND p."city" ILIKE ${`%${input.city}%`}` : Prisma.empty;
+    const cityCondition = input.city
+      ? Prisma.sql`AND p."city" ILIKE ${`%${input.city}%`}`
+      : Prisma.empty;
     const amenityCondition = input.amenities.length
       ? Prisma.sql`AND p."amenities" @> ARRAY[${Prisma.join(input.amenities)}]::text[]`
       : Prisma.empty;
-    const minPriceCondition = input.minPriceMinor !== undefined ? Prisma.sql`AND rt."basePriceMinor" >= ${input.minPriceMinor}` : Prisma.empty;
-    const maxPriceCondition = input.maxPriceMinor !== undefined ? Prisma.sql`AND rt."basePriceMinor" <= ${input.maxPriceMinor}` : Prisma.empty;
+    const minPriceCondition =
+      input.minPriceMinor !== undefined
+        ? Prisma.sql`AND rt."basePriceMinor" >= ${input.minPriceMinor}`
+        : Prisma.empty;
+    const maxPriceCondition =
+      input.maxPriceMinor !== undefined
+        ? Prisma.sql`AND rt."basePriceMinor" <= ${input.maxPriceMinor}`
+        : Prisma.empty;
     const matchingRoom = Prisma.sql`
       rt."isActive" = TRUE
       AND rt."maxGuests" >= ${input.guests}
       ${minPriceCondition}
       ${maxPriceCondition}`;
-    const availabilityCondition = from && to && nights !== null
-      ? Prisma.sql`AND EXISTS (
+    const availabilityCondition =
+      from && to && nights !== null
+        ? Prisma.sql`AND EXISTS (
           SELECT 1 FROM "room_types" rt
           WHERE rt."propertyId" = p."id"
             AND ${matchingRoom}
@@ -81,15 +97,16 @@ export class PropertiesService {
                 AND d."totalUnits" - d."reservedUnits" - d."heldUnits" >= ${input.rooms}
             ) = ${nights}
         )`
-      : Prisma.sql`AND EXISTS (
+        : Prisma.sql`AND EXISTS (
           SELECT 1 FROM "room_types" rt
           WHERE rt."propertyId" = p."id" AND ${matchingRoom}
         )`;
-    const sortOrder = input.sort === "price_low"
-      ? Prisma.sql`"startingPrice" ASC, "city" ASC, "title" ASC`
-      : input.sort === "price_high"
-        ? Prisma.sql`"startingPrice" DESC, "city" ASC, "title" ASC`
-        : Prisma.sql`"city" ASC, "title" ASC`;
+    const sortOrder =
+      input.sort === "price_low"
+        ? Prisma.sql`"startingPrice" ASC, "city" ASC, "title" ASC`
+        : input.sort === "price_high"
+          ? Prisma.sql`"startingPrice" DESC, "city" ASC, "title" ASC`
+          : Prisma.sql`"city" ASC, "title" ASC`;
     const matches = Prisma.sql`
       SELECT p."id", p."city", p."title",
         (SELECT MIN(rt."basePriceMinor") FROM "room_types" rt WHERE rt."propertyId" = p."id" AND ${matchingRoom}) AS "startingPrice"
@@ -109,7 +126,10 @@ export class PropertiesService {
         SELECT COUNT(*)::bigint AS "count" FROM (${matches}) AS matched_properties`),
     ]);
     const pageProperties = ids.length
-      ? await this.prisma.property.findMany({ where: { id: { in: ids.map((row) => row.id) } }, include })
+      ? await this.prisma.property.findMany({
+          where: { id: { in: ids.map((row) => row.id) } },
+          include,
+        })
       : [];
     const propertiesById = new Map(pageProperties.map((property) => [property.id, property]));
     const rows = ids.flatMap(({ id }) => {
@@ -129,7 +149,14 @@ export class PropertiesService {
         amenities: property.amenities,
         bookingMode: property.bookingMode,
         coverImage: property.images[0]?.secureUrl ?? null,
-        startingPriceMinor: property.roomTypes.length ? property.roomTypes.reduce((best, room) => room.basePriceMinor < best ? room.basePriceMinor : best, property.roomTypes[0]!.basePriceMinor).toString() : null,
+        startingPriceMinor: property.roomTypes.length
+          ? property.roomTypes
+              .reduce(
+                (best, room) => (room.basePriceMinor < best ? room.basePriceMinor : best),
+                property.roomTypes[0]!.basePriceMinor,
+              )
+              .toString()
+          : null,
         currency: property.roomTypes[0]?.currency ?? "INR",
       })),
       page: input.page,
@@ -139,7 +166,8 @@ export class PropertiesService {
   }
 
   async findPublic(idOrSlug: string, checkIn?: string, checkOut?: string) {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idOrSlug);
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idOrSlug);
     const property = await this.prisma.property.findFirst({
       where: { status: "APPROVED", ...(isUuid ? { id: idOrSlug } : { slug: idOrSlug }) },
       include: {
@@ -147,9 +175,10 @@ export class PropertiesService {
         roomTypes: {
           where: { isActive: true },
           include: {
-            inventoryDays: checkIn && checkOut
-              ? { where: { date: { gte: asDate(checkIn), lt: asDate(checkOut) } } }
-              : false,
+            inventoryDays:
+              checkIn && checkOut
+                ? { where: { date: { gte: asDate(checkIn), lt: asDate(checkOut) } } }
+                : false,
           },
         },
       },
@@ -162,9 +191,14 @@ export class PropertiesService {
       roomTypes: property.roomTypes.map((room) => ({
         ...room,
         basePriceMinor: room.basePriceMinor.toString(),
-        availableUnits: checkIn && checkOut && room.inventoryDays.length
-          ? Math.min(...room.inventoryDays.map((night) => night.totalUnits - night.reservedUnits - night.heldUnits))
-          : null,
+        availableUnits:
+          checkIn && checkOut && room.inventoryDays.length
+            ? Math.min(
+                ...room.inventoryDays.map(
+                  (night) => night.totalUnits - night.reservedUnits - night.heldUnits,
+                ),
+              )
+            : null,
         inventoryDays: undefined,
       })),
     };
@@ -199,35 +233,52 @@ export class PropertiesService {
         bookingMode: input.bookingMode,
       },
     });
-    await this.audit.record({ actorId: actor.id, action: "property.created", resource: "property", resourceId: property.id });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "property.created",
+      resource: "property",
+      resourceId: property.id,
+    });
     return property;
   }
 
   async update(actor: AuthenticatedActor, id: string, input: PropertyUpdateInput) {
     const property = await this.getOwnedProperty(actor, id);
     if (property.status === "PENDING_REVIEW" || property.status === "APPROVED") {
-      throw new ConflictException("Withdraw the listing from review before changing its public details.");
+      throw new ConflictException(
+        "Withdraw the listing from review before changing its public details.",
+      );
     }
     return this.prisma.property.update({ where: { id }, data: input });
   }
 
   async submit(actor: AuthenticatedActor, id: string) {
     const property = await this.getOwnedProperty(actor, id);
-    const owner = await this.prisma.ownerProfile.findUnique({ where: { id: property.ownerProfileId } });
+    const owner = await this.prisma.ownerProfile.findUnique({
+      where: { id: property.ownerProfileId },
+    });
     if (owner?.verificationStatus !== "APPROVED") {
-      throw new ConflictException("Owner verification must be approved before submitting a property.");
+      throw new ConflictException(
+        "Owner verification must be approved before submitting a property.",
+      );
     }
     const updated = await this.prisma.property.update({
       where: { id },
       data: { status: "PENDING_REVIEW", reviewNote: null, reviewedById: null, reviewedAt: null },
     });
-    await this.audit.record({ actorId: actor.id, action: "property.submitted", resource: "property", resourceId: id });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "property.submitted",
+      resource: "property",
+      resourceId: id,
+    });
     return updated;
   }
 
   async addRoomType(actor: AuthenticatedActor, propertyId: string, input: RoomTypeCreateInput) {
     const property = await this.getOwnedProperty(actor, propertyId);
-    if (property.status === "APPROVED") throw new ConflictException("Approved listings must be withdrawn before room changes.");
+    if (property.status === "APPROVED")
+      throw new ConflictException("Approved listings must be withdrawn before room changes.");
     return this.prisma.roomType.create({
       data: {
         propertyId,
@@ -240,19 +291,29 @@ export class PropertiesService {
     });
   }
 
-  async addImage(actor: AuthenticatedActor, propertyId: string, file: UploadFileInput | undefined, rawAltText?: string) {
+  async addImage(
+    actor: AuthenticatedActor,
+    propertyId: string,
+    file: UploadFileInput | undefined,
+    rawAltText?: string,
+  ) {
     if (!file) throw new BadRequestException("Choose a property image to upload.");
     const property = await this.getOwnedProperty(actor, propertyId);
     if (property.status === "PENDING_REVIEW" || property.status === "APPROVED") {
-      throw new ConflictException("Withdraw the listing from review before changing its photographs.");
+      throw new ConflictException(
+        "Withdraw the listing from review before changing its photographs.",
+      );
     }
     try {
       validatePropertyImage(file);
     } catch (error) {
-      throw new BadRequestException(error instanceof Error ? error.message : "Property image is invalid.");
+      throw new BadRequestException(
+        error instanceof Error ? error.message : "Property image is invalid.",
+      );
     }
     const altText = rawAltText?.trim();
-    if (altText && altText.length > 200) throw new BadRequestException("Image description must be 200 characters or fewer.");
+    if (altText && altText.length > 200)
+      throw new BadRequestException("Image description must be 200 characters or fewer.");
     const sortOrder = await this.prisma.propertyImage.count({ where: { propertyId } });
     if (sortOrder >= 20) throw new BadRequestException("A property can have up to 20 photographs.");
 
@@ -272,7 +333,13 @@ export class PropertiesService {
       await this.cloudinary.deleteImage(uploaded.publicId).catch(() => undefined);
       throw error;
     }
-    await this.audit.record({ actorId: actor.id, action: "property.image_uploaded", resource: "property_image", resourceId: image.id, metadata: { propertyId } });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "property.image_uploaded",
+      resource: "property_image",
+      resourceId: image.id,
+      metadata: { propertyId },
+    });
     return image;
   }
 
@@ -282,32 +349,48 @@ export class PropertiesService {
       include: { property: true },
     });
     if (!room) throw new NotFoundException("Room type not found.");
-    if (room.property.ownerProfileId !== this.ownerId(actor)) throw new ForbiddenException("You do not own this room type.");
-    if (room.property.status !== "APPROVED") throw new ConflictException("Only approved properties can manage sellable inventory.");
+    if (room.property.ownerProfileId !== this.ownerId(actor))
+      throw new ForbiddenException("You do not own this room type.");
+    if (room.property.status !== "APPROVED")
+      throw new ConflictException("Only approved properties can manage sellable inventory.");
 
     const dates: Date[] = [];
     const start = asDate(input.startDate);
     const end = asDate(input.endDate);
     for (let value = start; value < end; value = new Date(value.getTime() + 86_400_000)) {
       dates.push(new Date(value));
-      if (dates.length > 366) throw new ConflictException("Inventory updates are limited to 366 nights at a time.");
+      if (dates.length > 366)
+        throw new ConflictException("Inventory updates are limited to 366 nights at a time.");
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      for (const date of dates) {
-        const existing = await tx.inventoryDay.findUnique({ where: { roomTypeId_date: { roomTypeId, date } } });
-        if (existing && input.totalUnits < existing.reservedUnits + existing.heldUnits) {
-          throw new ConflictException("Inventory cannot be lower than already reserved or held units.");
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const date of dates) {
+          const existing = await tx.inventoryDay.findUnique({
+            where: { roomTypeId_date: { roomTypeId, date } },
+          });
+          if (existing && input.totalUnits < existing.reservedUnits + existing.heldUnits) {
+            throw new ConflictException(
+              "Inventory cannot be lower than already reserved or held units.",
+            );
+          }
+          await tx.inventoryDay.upsert({
+            where: { roomTypeId_date: { roomTypeId, date } },
+            create: { roomTypeId, date, totalUnits: input.totalUnits },
+            update: { totalUnits: input.totalUnits, version: { increment: 1 } },
+          });
         }
-        await tx.inventoryDay.upsert({
-          where: { roomTypeId_date: { roomTypeId, date } },
-          create: { roomTypeId, date, totalUnits: input.totalUnits },
-          update: { totalUnits: input.totalUnits, version: { increment: 1 } },
-        });
-      }
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
 
-    await this.audit.record({ actorId: actor.id, action: "inventory.updated", resource: "room_type", resourceId: roomTypeId, metadata: { nights: dates.length } });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "inventory.updated",
+      resource: "room_type",
+      resourceId: roomTypeId,
+      metadata: { nights: dates.length },
+    });
     return { roomTypeId, updatedNights: dates.length };
   }
 
@@ -315,45 +398,56 @@ export class PropertiesService {
     return this.prisma.property.findMany({
       where: { status: "PENDING_REVIEW" },
       orderBy: { createdAt: "asc" },
-      include: { ownerProfile: { include: { user: { select: { id: true, displayName: true } } } }, images: true, roomTypes: true },
+      include: {
+        ownerProfile: { include: { user: { select: { id: true, displayName: true } } } },
+        images: true,
+        roomTypes: true,
+      },
     });
   }
 
   async review(actor: AuthenticatedActor, id: string, approve: boolean, note: string) {
     const existing = await this.prisma.property.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Property not found.");
-    if (existing.status !== "PENDING_REVIEW") throw new ConflictException("Only pending listings can be reviewed.");
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const result = await tx.property.update({
-        where: { id },
-        data: {
-          status: approve ? "APPROVED" : "REJECTED",
-          reviewedById: actor.id,
-          reviewedAt: new Date(),
-          reviewNote: note,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          actorId: actor.id,
-          action: approve ? "property.approved" : "property.rejected",
-          resource: "property",
-          resourceId: id,
-          metadata: { note },
-        },
-      });
-      return result;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (existing.status !== "PENDING_REVIEW")
+      throw new ConflictException("Only pending listings can be reviewed.");
+    const updated = await this.prisma.$transaction(
+      async (tx) => {
+        const result = await tx.property.update({
+          where: { id },
+          data: {
+            status: approve ? "APPROVED" : "REJECTED",
+            reviewedById: actor.id,
+            reviewedAt: new Date(),
+            reviewNote: note,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: actor.id,
+            action: approve ? "property.approved" : "property.rejected",
+            resource: "property",
+            resourceId: id,
+            metadata: { note },
+          },
+        });
+        return result;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
     return updated;
   }
 
   private ownerId(actor: AuthenticatedActor): string {
-    if (actor.role !== "OWNER" || !actor.ownerProfileId) throw new ForbiddenException("An owner profile is required.");
+    if (actor.role !== "OWNER" || !actor.ownerProfileId)
+      throw new ForbiddenException("An owner profile is required.");
     return actor.ownerProfileId;
   }
 
   private async getOwnedProperty(actor: AuthenticatedActor, id: string) {
-    const property = await this.prisma.property.findFirst({ where: { id, ownerProfileId: this.ownerId(actor) } });
+    const property = await this.prisma.property.findFirst({
+      where: { id, ownerProfileId: this.ownerId(actor) },
+    });
     if (!property) throw new NotFoundException("Property not found.");
     return property;
   }

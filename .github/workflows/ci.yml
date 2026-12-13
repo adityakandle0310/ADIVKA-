@@ -41,6 +41,7 @@ jobs:
       - run: pnpm db:deploy
       - run: pnpm db:seed
       - run: pnpm lint
+      - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
         env:

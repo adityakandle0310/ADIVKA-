@@ -15,7 +15,10 @@ export class OwnersController {
 
   @Post("apply")
   @RequireRoles(UserRole.GUEST)
-  apply(@CurrentActor() actor: AuthenticatedActor, @Body(new ZodValidationPipe(ownerApplicationSchema)) body: { businessName: string }) {
+  apply(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(ownerApplicationSchema)) body: { businessName: string },
+  ) {
     return this.owners.apply(actor, body.businessName);
   }
 
@@ -41,7 +44,8 @@ export class AdminOwnersController {
   review(
     @CurrentActor() actor: AuthenticatedActor,
     @Param("ownerProfileId") ownerProfileId: string,
-    @Body(new ZodValidationPipe(ownerReviewSchema)) body: { decision: "APPROVED" | "REJECTED" | "NEEDS_INFORMATION"; note: string },
+    @Body(new ZodValidationPipe(ownerReviewSchema))
+    body: { decision: "APPROVED" | "REJECTED" | "NEEDS_INFORMATION"; note: string },
   ) {
     return this.owners.review(actor, ownerProfileId, body.decision, body.note);
   }

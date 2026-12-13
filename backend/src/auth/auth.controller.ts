@@ -15,6 +15,10 @@ export class AuthController {
       orderBy: { role: "asc" },
       take: 10,
     });
-    return users.map((user) => ({ id: user.id, name: user.displayName ?? "Local account", role: user.role }));
+    return users.map((user) => ({
+      id: user.id,
+      name: user.displayName ?? "Local account",
+      role: user.role,
+    }));
   }
 }

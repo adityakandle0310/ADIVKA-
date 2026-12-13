@@ -5,7 +5,11 @@ import { CurrentActor, type AuthenticatedActor } from "../auth/identity.js";
 import { RequireRoles } from "../auth/roles.decorator.js";
 import { RolesGuard } from "../auth/roles.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
-import { supportMessageSchema, supportTicketSchema, supportUpdateSchema } from "./support.schemas.js";
+import {
+  supportMessageSchema,
+  supportTicketSchema,
+  supportUpdateSchema,
+} from "./support.schemas.js";
 import { SupportService } from "./support.service.js";
 
 @Controller("support")
@@ -15,7 +19,10 @@ export class SupportController {
 
   @Post("tickets")
   @RequireRoles(UserRole.GUEST, UserRole.OWNER)
-  create(@CurrentActor() actor: AuthenticatedActor, @Body(new ZodValidationPipe(supportTicketSchema)) body: { subject: string; message: string }) {
+  create(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(supportTicketSchema)) body: { subject: string; message: string },
+  ) {
     return this.support.createTicket(actor, body);
   }
 
@@ -57,7 +64,12 @@ export class AdminSupportController {
   }
 
   @Patch(":id")
-  update(@CurrentActor() actor: AuthenticatedActor, @Param("id") id: string, @Body(new ZodValidationPipe(supportUpdateSchema)) body: { status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" }) {
+  update(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(supportUpdateSchema))
+    body: { status: "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" },
+  ) {
     return this.support.updateStatus(actor, id, body);
   }
 }

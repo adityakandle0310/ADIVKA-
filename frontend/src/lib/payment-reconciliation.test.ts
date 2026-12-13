@@ -8,7 +8,11 @@ describe("checkout failure reconciliation", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ verified: true, paymentStatus: "failed", bookingStatus: "PAYMENT_PENDING" }),
+      json: async () => ({
+        verified: true,
+        paymentStatus: "failed",
+        bookingStatus: "PAYMENT_PENDING",
+      }),
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -23,16 +27,25 @@ describe("checkout failure reconciliation", () => {
         cache: "no-store",
       }),
     );
-    expect(result).toEqual({ verified: true, paymentStatus: "failed", bookingStatus: "PAYMENT_PENDING" });
+    expect(result).toEqual({
+      verified: true,
+      paymentStatus: "failed",
+      bookingStatus: "PAYMENT_PENDING",
+    });
   });
 
   it("surfaces network/API failures rather than treating them as a verified payment result", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-      json: async () => ({ message: "Payment could not be verified." }),
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ message: "Payment could not be verified." }),
+      }),
+    );
 
-    await expect(reconcileCheckoutFailure("booking-123", "pay_12345678")).rejects.toThrow("Payment could not be verified.");
+    await expect(reconcileCheckoutFailure("booking-123", "pay_12345678")).rejects.toThrow(
+      "Payment could not be verified.",
+    );
   });
 });

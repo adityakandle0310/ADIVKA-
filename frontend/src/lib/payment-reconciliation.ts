@@ -6,9 +6,15 @@ export interface PaymentReconciliationResult {
   bookingStatus: string;
 }
 
-export function reconcileCheckoutFailure(bookingId: string, paymentId: string): Promise<PaymentReconciliationResult> {
-  return apiFetch<PaymentReconciliationResult>(`/payments/bookings/${encodeURIComponent(bookingId)}/reconcile`, {
-    method: "POST",
-    body: JSON.stringify({ paymentId }),
-  });
+export function reconcileCheckoutFailure(
+  bookingId: string,
+  paymentId: string,
+): Promise<PaymentReconciliationResult> {
+  return apiFetch<PaymentReconciliationResult>(
+    `/payments/bookings/${encodeURIComponent(bookingId)}/reconcile`,
+    {
+      method: "POST",
+      body: JSON.stringify({ paymentId }),
+    },
+  );
 }

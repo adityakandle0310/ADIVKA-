@@ -15,7 +15,11 @@ import { RequireRoles } from "../auth/roles.decorator.js";
 import { RolesGuard } from "../auth/roles.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { BookingsService } from "./bookings.service.js";
-import { cancellationSchema, createBookingSchema, type CreateBookingInput } from "./booking.schemas.js";
+import {
+  cancellationSchema,
+  createBookingSchema,
+  type CreateBookingInput,
+} from "./booking.schemas.js";
 
 @Controller("bookings")
 @UseGuards(AuthenticationGuard, RolesGuard)

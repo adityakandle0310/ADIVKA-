@@ -1,0 +1,14 @@
+**/node_modules/**
+**/.next/**
+**/dist/**
+**/build/**
+**/coverage/**
+**/generated/**
+frontend/next-env.d.ts
+docs/**
+design/**
+README.md
+**/AGENTS.md
+pnpm-lock.yaml
+playwright-report/
+test-results/

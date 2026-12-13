@@ -23,7 +23,8 @@ export class AuthenticationGuard implements CanActivate {
         where: { id },
         include: { ownerProfile: true },
       });
-      if (!user?.isActive) throw new UnauthorizedException("Development identity is invalid or disabled.");
+      if (!user?.isActive)
+        throw new UnauthorizedException("Development identity is invalid or disabled.");
       request.actor = {
         id: user.id,
         role: user.role,
@@ -33,7 +34,9 @@ export class AuthenticationGuard implements CanActivate {
     }
 
     if (env.NODE_ENV === "production") {
-      throw new ServiceUnavailableException("No production identity provider has been approved or configured.");
+      throw new ServiceUnavailableException(
+        "No production identity provider has been approved or configured.",
+      );
     }
 
     throw new UnauthorizedException("No identity provider is configured.");

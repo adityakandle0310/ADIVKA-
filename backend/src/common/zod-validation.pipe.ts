@@ -9,7 +9,10 @@ export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
     try {
       return this.schema.parse(value);
     } catch (error) {
-      if (error instanceof ZodError) throw new BadRequestException(error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`));
+      if (error instanceof ZodError)
+        throw new BadRequestException(
+          error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+        );
       throw error;
     }
   }

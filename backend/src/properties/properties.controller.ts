@@ -96,7 +96,11 @@ export class OwnerPropertiesController {
   }
 
   @Post(":id/images")
-  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_PROPERTY_IMAGE_BYTES, files: 1, fields: 1, parts: 2 } }))
+  @UseInterceptors(
+    FileInterceptor("image", {
+      limits: { fileSize: MAX_PROPERTY_IMAGE_BYTES, files: 1, fields: 1, parts: 2 },
+    }),
+  )
   addImage(
     @CurrentActor() actor: AuthenticatedActor,
     @Param("id") propertyId: string,

@@ -6,13 +6,18 @@ import { PrismaService } from "../prisma/prisma.service.js";
 
 @Injectable()
 export class OwnersService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async apply(actor: AuthenticatedActor, businessName: string) {
-    if (actor.role !== UserRole.GUEST) throw new ConflictException("This account already has an owner or administrator role.");
+    if (actor.role !== UserRole.GUEST)
+      throw new ConflictException("This account already has an owner or administrator role.");
     const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.ownerProfile.findUnique({ where: { userId: actor.id } });
-      if (existing) throw new ConflictException("An owner profile already exists for this account.");
+      if (existing)
+        throw new ConflictException("An owner profile already exists for this account.");
       const profile = await tx.ownerProfile.create({
         data: {
           userId: actor.id,
@@ -22,10 +27,22 @@ export class OwnersService {
         },
       });
       await tx.user.update({ where: { id: actor.id }, data: { role: "OWNER" } });
-      await tx.auditLog.create({ data: { actorId: actor.id, action: "owner.application_submitted", resource: "owner_profile", resourceId: profile.id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "owner.application_submitted",
+          resource: "owner_profile",
+          resourceId: profile.id,
+        },
+      });
       return profile;
     });
-    await this.audit.record({ actorId: actor.id, action: "owner.application_created", resource: "owner_profile", resourceId: result.id });
+    await this.audit.record({
+      actorId: actor.id,
+      action: "owner.application_created",
+      resource: "owner_profile",
+      resourceId: result.id,
+    });
     return result;
   }
 
@@ -42,15 +59,25 @@ export class OwnersService {
     return this.prisma.ownerProfile.findMany({
       where: { verificationStatus: { in: ["PENDING", "NEEDS_INFORMATION"] } },
       orderBy: { createdAt: "asc" },
-      include: { user: { select: { id: true, displayName: true, email: true, phone: true } }, verificationRecords: { orderBy: { createdAt: "desc" }, take: 5 } },
+      include: {
+        user: { select: { id: true, displayName: true, email: true, phone: true } },
+        verificationRecords: { orderBy: { createdAt: "desc" }, take: 5 },
+      },
     });
   }
 
-  async review(actor: AuthenticatedActor, ownerProfileId: string, decision: "APPROVED" | "REJECTED" | "NEEDS_INFORMATION", note: string) {
+  async review(
+    actor: AuthenticatedActor,
+    ownerProfileId: string,
+    decision: "APPROVED" | "REJECTED" | "NEEDS_INFORMATION",
+    note: string,
+  ) {
     const profile = await this.prisma.ownerProfile.findUnique({ where: { id: ownerProfileId } });
     if (!profile) throw new NotFoundException("Owner profile not found.");
     if (profile.verificationStatus === "APPROVED" || profile.verificationStatus === "REJECTED") {
-      throw new ConflictException("This owner application is already finalized. Submit a new verification record to re-review.");
+      throw new ConflictException(
+        "This owner application is already finalized. Submit a new verification record to re-review.",
+      );
     }
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.ownerProfile.update({
@@ -69,7 +96,15 @@ export class OwnersService {
           },
         },
       });
-      await tx.auditLog.create({ data: { actorId: actor.id, action: `owner.verification_${decision.toLowerCase()}`, resource: "owner_profile", resourceId: ownerProfileId, metadata: { note } } });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: `owner.verification_${decision.toLowerCase()}`,
+          resource: "owner_profile",
+          resourceId: ownerProfileId,
+          metadata: { note },
+        },
+      });
       return updated;
     });
   }

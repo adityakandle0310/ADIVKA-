@@ -17,13 +17,23 @@ export class FavouritesController {
     return this.prisma.favourite.findMany({
       where: { userId: actor.id, property: { status: "APPROVED" } },
       orderBy: { createdAt: "desc" },
-      include: { property: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 }, roomTypes: { where: { isActive: true }, take: 1 } } } },
+      include: {
+        property: {
+          include: {
+            images: { orderBy: { sortOrder: "asc" }, take: 1 },
+            roomTypes: { where: { isActive: true }, take: 1 },
+          },
+        },
+      },
     });
   }
 
   @Post(":propertyId")
   async add(@CurrentActor() actor: AuthenticatedActor, @Param("propertyId") propertyId: string) {
-    const property = await this.prisma.property.findFirst({ where: { id: propertyId, status: "APPROVED" }, select: { id: true } });
+    const property = await this.prisma.property.findFirst({
+      where: { id: propertyId, status: "APPROVED" },
+      select: { id: true },
+    });
     if (!property) throw new NotFoundException("Property not found.");
     await this.prisma.favourite.upsert({
       where: { userId_propertyId: { userId: actor.id, propertyId } },

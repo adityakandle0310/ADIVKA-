@@ -24,7 +24,9 @@ async function bootstrap(): Promise<void> {
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle("ADIVKA API")
-    .setDescription("ADIVKA marketplace API. Production authentication and payment capabilities remain gated by owner decisions.")
+    .setDescription(
+      "ADIVKA marketplace API. Production authentication and payment capabilities remain gated by owner decisions.",
+    )
     .setVersion("1.0")
     .build();
   SwaggerModule.setup("docs", app, SwaggerModule.createDocument(app, swaggerConfig));

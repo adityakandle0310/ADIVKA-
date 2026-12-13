@@ -19,8 +19,7 @@
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,
     "useDefineForClassFields": false,
-    "paths": { "@/*": ["./src/*"]
-    }
+    "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src/**/*.ts", "prisma.config.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist", "src/generated"]

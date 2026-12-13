@@ -1,7 +1,11 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import type { AuthenticatedActor } from "../auth/identity.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import type { SupportMessageInput, SupportTicketInput, SupportUpdateInput } from "./support.schemas.js";
+import type {
+  SupportMessageInput,
+  SupportTicketInput,
+  SupportUpdateInput,
+} from "./support.schemas.js";
 
 const messagesInclude = {
   messages: {
@@ -48,9 +52,12 @@ export class SupportService {
 
   replyFromUser(actor: AuthenticatedActor, ticketId: string, input: SupportMessageInput) {
     return this.prisma.$transaction(async (tx) => {
-      const ticket = await tx.supportTicket.findFirst({ where: { id: ticketId, userId: actor.id } });
+      const ticket = await tx.supportTicket.findFirst({
+        where: { id: ticketId, userId: actor.id },
+      });
       if (!ticket) throw new NotFoundException("Support ticket not found.");
-      if (ticket.status === "CLOSED") throw new ConflictException("Closed support requests cannot receive new messages.");
+      if (ticket.status === "CLOSED")
+        throw new ConflictException("Closed support requests cannot receive new messages.");
 
       const nextStatus = ticket.status === "RESOLVED" ? "OPEN" : ticket.status;
       if (nextStatus !== ticket.status) {

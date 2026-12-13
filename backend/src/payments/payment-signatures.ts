@@ -20,7 +20,11 @@ export function verifyCheckoutSignature(
   return secureHexEqual(checkoutSignature(orderId, paymentId, keySecret), received);
 }
 
-export function verifyWebhookSignature(rawBody: Buffer, received: string, webhookSecret: string): boolean {
+export function verifyWebhookSignature(
+  rawBody: Buffer,
+  received: string,
+  webhookSecret: string,
+): boolean {
   const expected = createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
   return secureHexEqual(expected, received);
 }

@@ -30,8 +30,13 @@ if (config.NODE_ENV === "production" && config.DEV_AUTH_ENABLED) {
   throw new Error("DEV_AUTH_ENABLED must be false in production.");
 }
 
-if (config.NODE_ENV === "production" && (!config.DATABASE_URL || !process.env.REDIS_URL || !process.env.WEB_ORIGIN)) {
-  throw new Error("DATABASE_URL, REDIS_URL, and WEB_ORIGIN must be explicitly configured in production.");
+if (
+  config.NODE_ENV === "production" &&
+  (!config.DATABASE_URL || !process.env.REDIS_URL || !process.env.WEB_ORIGIN)
+) {
+  throw new Error(
+    "DATABASE_URL, REDIS_URL, and WEB_ORIGIN must be explicitly configured in production.",
+  );
 }
 
 if (config.NODE_ENV === "production" && !process.env.INVENTORY_HOLD_MINUTES) {
@@ -50,7 +55,11 @@ if (config.RAZORPAY_KEY_ID && !config.RAZORPAY_KEY_ID.startsWith("rzp_test_")) {
   throw new Error("Only Razorpay test-mode keys are accepted by this implementation.");
 }
 
-const cloudinaryVars = [config.CLOUDINARY_CLOUD_NAME, config.CLOUDINARY_API_KEY, config.CLOUDINARY_API_SECRET];
+const cloudinaryVars = [
+  config.CLOUDINARY_CLOUD_NAME,
+  config.CLOUDINARY_API_KEY,
+  config.CLOUDINARY_API_SECRET,
+];
 if (cloudinaryVars.some(Boolean) && !cloudinaryVars.every(Boolean)) {
   throw new Error("All CLOUDINARY_* variables must be configured together.");
 }

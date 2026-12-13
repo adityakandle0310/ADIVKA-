@@ -9,5 +9,13 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><IdentityProvider><AppShell>{children}</AppShell></IdentityProvider></body></html>;
+  return (
+    <html lang="en">
+      <body>
+        <IdentityProvider>
+          <AppShell>{children}</AppShell>
+        </IdentityProvider>
+      </body>
+    </html>
+  );
 }

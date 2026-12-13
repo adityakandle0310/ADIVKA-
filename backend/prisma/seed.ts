@@ -6,13 +6,29 @@ if (process.env.NODE_ENV === "production") {
   throw new Error("The development seed is disabled in production.");
 }
 
-const connectionString = process.env.DATABASE_URL ?? "postgresql://adivka:adivka_dev@127.0.0.1:5432/adivka?schema=public";
+const connectionString =
+  process.env.DATABASE_URL ?? "postgresql://adivka:adivka_dev@127.0.0.1:5432/adivka?schema=public";
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 const demoUsers = {
-  guest: { id: "11111111-1111-4111-8111-111111111111", email: "guest@adivka.local", displayName: "Aarav Guest", role: "GUEST" as const },
-  owner: { id: "22222222-2222-4222-8222-222222222222", email: "owner@adivka.local", displayName: "Mira Owner", role: "OWNER" as const },
-  admin: { id: "33333333-3333-4333-8333-333333333333", email: "admin@adivka.local", displayName: "Dev Admin", role: "ADMIN" as const },
+  guest: {
+    id: "11111111-1111-4111-8111-111111111111",
+    email: "guest@adivka.local",
+    displayName: "Aarav Guest",
+    role: "GUEST" as const,
+  },
+  owner: {
+    id: "22222222-2222-4222-8222-222222222222",
+    email: "owner@adivka.local",
+    displayName: "Mira Owner",
+    role: "OWNER" as const,
+  },
+  admin: {
+    id: "33333333-3333-4333-8333-333333333333",
+    email: "admin@adivka.local",
+    displayName: "Dev Admin",
+    role: "ADMIN" as const,
+  },
 };
 
 async function main(): Promise<void> {
@@ -42,7 +58,8 @@ async function main(): Promise<void> {
       createdById: demoUsers.owner.id,
       title: "ADIVKA Development Stay",
       slug: "adivka-development-stay-mumbai",
-      description: "A clearly labelled local development listing used to exercise search, availability, and booking flows. It is not a real marketplace offer.",
+      description:
+        "A clearly labelled local development listing used to exercise search, availability, and booking flows. It is not a real marketplace offer.",
       address: "10 Sample Road, Fort",
       city: "Mumbai",
       state: "Maharashtra",
@@ -104,7 +121,10 @@ async function main(): Promise<void> {
 
 main()
   .catch((error: unknown) => {
-    console.error("Development seed failed.", error instanceof Error ? error.message : "Unknown error");
+    console.error(
+      "Development seed failed.",
+      error instanceof Error ? error.message : "Unknown error",
+    );
     process.exitCode = 1;
   })
   .finally(async () => {

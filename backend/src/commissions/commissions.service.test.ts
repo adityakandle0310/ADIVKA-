@@ -27,7 +27,9 @@ function transactionMocks() {
   };
   const prisma = {
     commissionRule: { findUnique: vi.fn() },
-    $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)),
+    $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) =>
+      callback(tx),
+    ),
   };
   return { prisma, tx };
 }
@@ -57,7 +59,10 @@ describe("admin commission rules", () => {
     tx.commissionRule.findUnique.mockResolvedValue(null);
     tx.commissionRule.findMany.mockResolvedValue([previous]);
     tx.commissionRule.findFirst.mockResolvedValue({ version: 1 });
-    tx.commissionRule.update.mockResolvedValue({ ...previous, effectiveTo: new Date(input.effectiveFrom) });
+    tx.commissionRule.update.mockResolvedValue({
+      ...previous,
+      effectiveTo: new Date(input.effectiveFrom),
+    });
     tx.commissionRule.create.mockResolvedValue(created);
     const service = new CommissionsService(prisma as never);
 
@@ -67,16 +72,24 @@ describe("admin commission rules", () => {
       where: { id: previous.id },
       data: { effectiveTo: new Date(input.effectiveFrom) },
     });
-    expect(tx.commissionRule.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ version: 2, rateBasisPoints: 1250, idempotencyKey: "commission-key-1" }),
-    }));
+    expect(tx.commissionRule.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          version: 2,
+          rateBasisPoints: 1250,
+          idempotencyKey: "commission-key-1",
+        }),
+      }),
+    );
     expect(tx.auditLog.create).toHaveBeenCalledTimes(2);
   });
 
   it("replays the same idempotency key without opening a transaction", async () => {
     const { prisma } = transactionMocks();
     const { createHash } = await import("node:crypto");
-    const idempotencyHash = createHash("sha256").update(JSON.stringify({ ...input, reason: input.reason })).digest("hex");
+    const idempotencyHash = createHash("sha256")
+      .update(JSON.stringify({ ...input, reason: input.reason }))
+      .digest("hex");
     const existing = {
       id: "rule-v2",
       name: input.name,
@@ -101,16 +114,23 @@ describe("admin commission rules", () => {
       effectiveTo: existing.effectiveTo,
       isActive: existing.isActive,
     });
-    expect(await service.createRule(actor, input, "commission-key-1")).not.toHaveProperty("idempotencyHash");
+    expect(await service.createRule(actor, input, "commission-key-1")).not.toHaveProperty(
+      "idempotencyHash",
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("rejects reuse of an idempotency key for a different payload", async () => {
     const { prisma } = transactionMocks();
-    prisma.commissionRule.findUnique.mockResolvedValue({ id: "rule-v2", idempotencyHash: "different-request" });
+    prisma.commissionRule.findUnique.mockResolvedValue({
+      id: "rule-v2",
+      idempotencyHash: "different-request",
+    });
     const service = new CommissionsService(prisma as never);
 
-    await expect(service.createRule(actor, input, "commission-key-1")).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.createRule(actor, input, "commission-key-1")).rejects.toBeInstanceOf(
+      ConflictException,
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -118,15 +138,19 @@ describe("admin commission rules", () => {
     const { prisma, tx } = transactionMocks();
     prisma.commissionRule.findUnique.mockResolvedValue(null);
     tx.commissionRule.findUnique.mockResolvedValue(null);
-    tx.commissionRule.findMany.mockResolvedValue([{
-      id: "future-rule",
-      effectiveFrom: new Date("2027-01-01T00:00:00Z"),
-      effectiveTo: null,
-      isActive: true,
-    }]);
+    tx.commissionRule.findMany.mockResolvedValue([
+      {
+        id: "future-rule",
+        effectiveFrom: new Date("2027-01-01T00:00:00Z"),
+        effectiveTo: null,
+        isActive: true,
+      },
+    ]);
     const service = new CommissionsService(prisma as never);
 
-    await expect(service.createRule(actor, input, "commission-key-1")).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.createRule(actor, input, "commission-key-1")).rejects.toBeInstanceOf(
+      ConflictException,
+    );
     expect(tx.commissionRule.create).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
@@ -139,8 +163,12 @@ describe("admin commission rules", () => {
     tx.commissionRule.update.mockResolvedValue(inactive);
     const service = new CommissionsService(prisma as never);
 
-    await expect(service.deactivateRule(actor, active.id, "Rate no longer approved")).resolves.toEqual(inactive);
-    await expect(service.deactivateRule(actor, active.id, "Rate no longer approved")).resolves.toEqual(inactive);
+    await expect(
+      service.deactivateRule(actor, active.id, "Rate no longer approved"),
+    ).resolves.toEqual(inactive);
+    await expect(
+      service.deactivateRule(actor, active.id, "Rate no longer approved"),
+    ).resolves.toEqual(inactive);
     expect(tx.commissionRule.update).toHaveBeenCalledTimes(1);
     expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
   });

@@ -1,10 +1,4 @@
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  Logger,
-} from "@nestjs/common";
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { ZodError } from "zod";
 
@@ -38,7 +32,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
           : undefined;
       }
     } else {
-      this.logger.error(`Unhandled request failure ${request.method} ${request.path} requestId=${requestId}`);
+      this.logger.error(
+        `Unhandled request failure ${request.method} ${request.path} requestId=${requestId}`,
+      );
     }
 
     response.status(status).json({

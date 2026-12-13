@@ -24,42 +24,70 @@ export const roomTypeCreateSchema = z.object({
   basePriceMinor: z.coerce.bigint().positive().max(10_000_000_000n),
 });
 
-export const inventoryRangeSchema = z.object({
-  startDate: z.iso.date(),
-  endDate: z.iso.date(),
-  totalUnits: z.number().int().min(0).max(1_000),
-}).refine((value) => value.endDate > value.startDate, {
-  message: "endDate must be after startDate",
-  path: ["endDate"],
-});
+export const inventoryRangeSchema = z
+  .object({
+    startDate: z.iso.date(),
+    endDate: z.iso.date(),
+    totalUnits: z.number().int().min(0).max(1_000),
+  })
+  .refine((value) => value.endDate > value.startDate, {
+    message: "endDate must be after startDate",
+    path: ["endDate"],
+  });
 
-export const propertySearchSchema = z.object({
-  city: z.string().trim().min(1).max(100).optional(),
-  checkIn: z.iso.date().optional(),
-  checkOut: z.iso.date().optional(),
-  guests: z.coerce.number().int().min(1).max(20).default(1),
-  rooms: z.coerce.number().int().min(1).max(10).default(1),
-  minPriceMinor: z.coerce.bigint().min(0n).max(10_000_000_000n).optional(),
-  maxPriceMinor: z.coerce.bigint().min(0n).max(10_000_000_000n).optional(),
-  amenities: z.preprocess(
-    (value) => Array.isArray(value) ? value : typeof value === "string" && value.trim() ? value.split(",") : [],
-    z.array(z.string().trim().min(1).max(50)).max(20),
-  ).default([]),
-  sort: z.enum(["recommended", "price_low", "price_high"]).default("recommended"),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(40).default(12),
-}).refine((value) => Boolean(value.checkIn) === Boolean(value.checkOut), {
-  message: "checkIn and checkOut must be provided together",
-}).refine((value) => value.minPriceMinor === undefined || value.maxPriceMinor === undefined || value.minPriceMinor <= value.maxPriceMinor, {
-  message: "maxPriceMinor must be at least minPriceMinor",
-  path: ["maxPriceMinor"],
-}).refine((value) => !value.checkIn || (value.checkOut as string) > value.checkIn, {
-  message: "checkOut must be after checkIn",
-  path: ["checkOut"],
-}).refine((value) => !value.checkIn || (new Date(`${value.checkOut}T00:00:00Z`).getTime() - new Date(`${value.checkIn}T00:00:00Z`).getTime()) / 86_400_000 <= 30, {
-  message: "Search stays are limited to 30 nights",
-  path: ["checkOut"],
-});
+export const propertySearchSchema = z
+  .object({
+    city: z.string().trim().min(1).max(100).optional(),
+    checkIn: z.iso.date().optional(),
+    checkOut: z.iso.date().optional(),
+    guests: z.coerce.number().int().min(1).max(20).default(1),
+    rooms: z.coerce.number().int().min(1).max(10).default(1),
+    minPriceMinor: z.coerce.bigint().min(0n).max(10_000_000_000n).optional(),
+    maxPriceMinor: z.coerce.bigint().min(0n).max(10_000_000_000n).optional(),
+    amenities: z
+      .preprocess(
+        (value) =>
+          Array.isArray(value)
+            ? value
+            : typeof value === "string" && value.trim()
+              ? value.split(",")
+              : [],
+        z.array(z.string().trim().min(1).max(50)).max(20),
+      )
+      .default([]),
+    sort: z.enum(["recommended", "price_low", "price_high"]).default("recommended"),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(40).default(12),
+  })
+  .refine((value) => Boolean(value.checkIn) === Boolean(value.checkOut), {
+    message: "checkIn and checkOut must be provided together",
+  })
+  .refine(
+    (value) =>
+      value.minPriceMinor === undefined ||
+      value.maxPriceMinor === undefined ||
+      value.minPriceMinor <= value.maxPriceMinor,
+    {
+      message: "maxPriceMinor must be at least minPriceMinor",
+      path: ["maxPriceMinor"],
+    },
+  )
+  .refine((value) => !value.checkIn || (value.checkOut as string) > value.checkIn, {
+    message: "checkOut must be after checkIn",
+    path: ["checkOut"],
+  })
+  .refine(
+    (value) =>
+      !value.checkIn ||
+      (new Date(`${value.checkOut}T00:00:00Z`).getTime() -
+        new Date(`${value.checkIn}T00:00:00Z`).getTime()) /
+        86_400_000 <=
+        30,
+    {
+      message: "Search stays are limited to 30 nights",
+      path: ["checkOut"],
+    },
+  );
 
 export const propertyReviewSchema = z.object({
   note: z.string().trim().min(3).max(1_000),

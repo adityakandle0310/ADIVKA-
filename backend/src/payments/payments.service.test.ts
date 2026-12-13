@@ -21,7 +21,11 @@ vi.mock("razorpay", () => ({
 
 const webhookSecret = "webhook_secret_for_unit_tests_only";
 const checkoutSecret = "checkout_secret_for_unit_tests_only";
-const actor: AuthenticatedActor = { id: "11111111-1111-4111-8111-111111111111", role: "GUEST", ownerProfileId: null };
+const actor: AuthenticatedActor = {
+  id: "11111111-1111-4111-8111-111111111111",
+  role: "GUEST",
+  ownerProfileId: null,
+};
 const bookingId = "22222222-2222-4222-8222-222222222222";
 const paymentRowId = "33333333-3333-4333-8333-333333333333";
 const roomTypeId = "44444444-4444-4444-8444-444444444444";
@@ -46,13 +50,20 @@ beforeEach(() => {
 
 function createHarness() {
   const line = { roomTypeId, date, units: 1 };
-  const hold: { id: string; status: string; expiresAt: Date; lines: typeof line[] } = {
+  const hold: { id: string; status: string; expiresAt: Date; lines: (typeof line)[] } = {
     id: "55555555-5555-4555-8555-555555555555",
     status: "ACTIVE",
     expiresAt: new Date("2099-01-01T00:00:00.000Z"),
     lines: [line],
   };
-  const booking: { id: string; guestId: string; mode: string; status: string; currency: string; hold: typeof hold } = {
+  const booking: {
+    id: string;
+    guestId: string;
+    mode: string;
+    status: string;
+    currency: string;
+    hold: typeof hold;
+  } = {
     id: bookingId,
     guestId: actor.id,
     mode: "INSTANT",
@@ -60,7 +71,16 @@ function createHarness() {
     currency: "INR",
     hold,
   };
-  const payment: { id: string; bookingId: string; providerOrderId: string; providerPaymentId: string | null; amountMinor: bigint; currency: string; status: string; booking: typeof booking } = {
+  const payment: {
+    id: string;
+    bookingId: string;
+    providerOrderId: string;
+    providerPaymentId: string | null;
+    amountMinor: bigint;
+    currency: string;
+    status: string;
+    booking: typeof booking;
+  } = {
     id: paymentRowId,
     bookingId,
     providerOrderId: orderId,
@@ -70,25 +90,44 @@ function createHarness() {
     status: "CREATED",
     booking,
   };
-  const webhookEvents = new Map<string, { id: string; status: string; eventType: string; payloadHash: string }>();
+  const webhookEvents = new Map<
+    string,
+    { id: string; status: string; eventType: string; payloadHash: string }
+  >();
   let failNextPaymentUpdate = false;
 
   const tx = {
     paymentWebhookEvent: {
-      create: vi.fn(async ({ data }: { data: { providerEventId: string; eventType: string; payloadHash: string } }) => {
-        if (webhookEvents.has(data.providerEventId)) {
-          throw new Prisma.PrismaClientKnownRequestError("duplicate event", { code: "P2002", clientVersion: "test" });
-        }
-        const record = { id: data.providerEventId, status: "RECEIVED", eventType: data.eventType, payloadHash: data.payloadHash };
-        webhookEvents.set(data.providerEventId, record);
-        return record;
-      }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: { status: string } }) => {
-        const record = webhookEvents.get(where.id);
-        if (!record) throw new Error("Missing webhook event in test transaction.");
-        record.status = data.status;
-        return record;
-      }),
+      create: vi.fn(
+        async ({
+          data,
+        }: {
+          data: { providerEventId: string; eventType: string; payloadHash: string };
+        }) => {
+          if (webhookEvents.has(data.providerEventId)) {
+            throw new Prisma.PrismaClientKnownRequestError("duplicate event", {
+              code: "P2002",
+              clientVersion: "test",
+            });
+          }
+          const record = {
+            id: data.providerEventId,
+            status: "RECEIVED",
+            eventType: data.eventType,
+            payloadHash: data.payloadHash,
+          };
+          webhookEvents.set(data.providerEventId, record);
+          return record;
+        },
+      ),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: { status: string } }) => {
+          const record = webhookEvents.get(where.id);
+          if (!record) throw new Error("Missing webhook event in test transaction.");
+          record.status = data.status;
+          return record;
+        },
+      ),
     },
     payment: {
       findFirst: vi.fn(async () => ({ ...payment, booking })),
@@ -127,7 +166,9 @@ function createHarness() {
     paymentWebhookEvent: {
       findUnique: vi.fn(async ({ where }: { where: { providerEventId: string } }) => {
         const record = webhookEvents.get(where.providerEventId);
-        return record ? { id: record.id, eventType: record.eventType, payloadHash: record.payloadHash } : null;
+        return record
+          ? { id: record.id, eventType: record.eventType, payloadHash: record.payloadHash }
+          : null;
       }),
     },
     $transaction: vi.fn(async (work: (transaction: typeof tx) => Promise<unknown>) => {
@@ -156,7 +197,9 @@ function createHarness() {
     booking,
     hold,
     webhookEvents,
-    failPaymentUpdate: () => { failNextPaymentUpdate = true; },
+    failPaymentUpdate: () => {
+      failNextPaymentUpdate = true;
+    },
   };
 }
 
@@ -184,7 +227,11 @@ describe("Razorpay webhook payment lifecycle", () => {
     const h = createHarness();
     const request = signedEvent({ payment: { entity: paymentEntity() } }, "evt_failed_001");
 
-    const result = await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
+    const result = await h.service.receiveWebhook(
+      request.rawBody,
+      request.signature,
+      request.eventId,
+    );
 
     expect(result).toEqual({ received: true, bookingStatus: undefined });
     expect(h.payment.status).toBe("FAILED");
@@ -194,7 +241,11 @@ describe("Razorpay webhook payment lifecycle", () => {
 
   it("persists authorization without capturing or confirming the booking", async () => {
     const h = createHarness();
-    const request = signedEvent({ payment: { entity: paymentEntity({ status: "authorized" }) } }, "evt_auth_001", "payment.authorized");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity({ status: "authorized" }) } },
+      "evt_auth_001",
+      "payment.authorized",
+    );
 
     await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
 
@@ -207,7 +258,10 @@ describe("Razorpay webhook payment lifecycle", () => {
     const h = createHarness();
     h.payment.status = "AUTHORIZED";
     h.payment.providerPaymentId = firstPaymentId;
-    const request = signedEvent({ payment: { entity: paymentEntity() } }, "evt_authorized_then_failed");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity() } },
+      "evt_authorized_then_failed",
+    );
 
     await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
 
@@ -218,8 +272,19 @@ describe("Razorpay webhook payment lifecycle", () => {
   it("captures and confirms once, including a later order.paid event", async () => {
     const h = createHarness();
     const captured = paymentEntity({ status: "captured", captured: true });
-    const first = signedEvent({ payment: { entity: captured } }, "evt_capture_001", "payment.captured");
-    const second = signedEvent({ payment: { entity: captured }, order: { entity: { id: orderId, amount: 10000, amount_paid: 10000, status: "paid" } } }, "evt_order_paid_001", "order.paid");
+    const first = signedEvent(
+      { payment: { entity: captured } },
+      "evt_capture_001",
+      "payment.captured",
+    );
+    const second = signedEvent(
+      {
+        payment: { entity: captured },
+        order: { entity: { id: orderId, amount: 10000, amount_paid: 10000, status: "paid" } },
+      },
+      "evt_order_paid_001",
+      "order.paid",
+    );
 
     await h.service.receiveWebhook(first.rawBody, first.signature, first.eventId);
     await h.service.receiveWebhook(second.rawBody, second.signature, second.eventId);
@@ -232,10 +297,16 @@ describe("Razorpay webhook payment lifecycle", () => {
 
   it("ignores order.paid when its order snapshot does not match the payment", async () => {
     const h = createHarness();
-    const request = signedEvent({
-      payment: { entity: paymentEntity({ status: "captured", captured: true }) },
-      order: { entity: { id: "order_wrong_123", amount: 10000, amount_paid: 10000, status: "paid" } },
-    }, "evt_wrong_order_snapshot", "order.paid");
+    const request = signedEvent(
+      {
+        payment: { entity: paymentEntity({ status: "captured", captured: true }) },
+        order: {
+          entity: { id: "order_wrong_123", amount: 10000, amount_paid: 10000, status: "paid" },
+        },
+      },
+      "evt_wrong_order_snapshot",
+      "order.paid",
+    );
 
     await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
 
@@ -260,8 +331,19 @@ describe("Razorpay webhook payment lifecycle", () => {
 
   it("allows a later capture to recover a failed payment attempt", async () => {
     const h = createHarness();
-    const failed = signedEvent({ payment: { entity: paymentEntity() } }, "evt_failed_before_capture");
-    const captured = signedEvent({ payment: { entity: paymentEntity({ id: "pay_87654321", status: "captured", captured: true }) } }, "evt_capture_after_failed", "payment.captured");
+    const failed = signedEvent(
+      { payment: { entity: paymentEntity() } },
+      "evt_failed_before_capture",
+    );
+    const captured = signedEvent(
+      {
+        payment: {
+          entity: paymentEntity({ id: "pay_87654321", status: "captured", captured: true }),
+        },
+      },
+      "evt_capture_after_failed",
+      "payment.captured",
+    );
 
     await h.service.receiveWebhook(failed.rawBody, failed.signature, failed.eventId);
     await h.service.receiveWebhook(captured.rawBody, captured.signature, captured.eventId);
@@ -276,9 +358,17 @@ describe("Razorpay webhook payment lifecycle", () => {
       const h = createHarness();
       h.booking.status = state;
       h.hold.status = "RELEASED";
-      const request = signedEvent({ payment: { entity: paymentEntity({ status: "captured", captured: true }) } }, `evt_late_capture_${state}`, "payment.captured");
+      const request = signedEvent(
+        { payment: { entity: paymentEntity({ status: "captured", captured: true }) } },
+        `evt_late_capture_${state}`,
+        "payment.captured",
+      );
 
-      const result = await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
+      const result = await h.service.receiveWebhook(
+        request.rawBody,
+        request.signature,
+        request.eventId,
+      );
 
       expect(result).toMatchObject({ bookingStatus: "PAYMENT_REVIEW_REQUIRED" });
       expect(h.payment.status).toBe("CAPTURED");
@@ -289,9 +379,19 @@ describe("Razorpay webhook payment lifecycle", () => {
 
   it("sends amount or currency mismatches to review", async () => {
     const h = createHarness();
-    const request = signedEvent({ payment: { entity: paymentEntity({ amount: 9000 }) } }, "evt_mismatch_001", "payment.captured");
-    const malformedStatus = { ...paymentEntity({ amount: 9000, status: "captured", captured: true }) };
-    const captured = signedEvent({ payment: { entity: malformedStatus } }, "evt_mismatch_capture_001", "payment.captured");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity({ amount: 9000 }) } },
+      "evt_mismatch_001",
+      "payment.captured",
+    );
+    const malformedStatus = {
+      ...paymentEntity({ amount: 9000, status: "captured", captured: true }),
+    };
+    const captured = signedEvent(
+      { payment: { entity: malformedStatus } },
+      "evt_mismatch_capture_001",
+      "payment.captured",
+    );
 
     await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
     await h.service.receiveWebhook(captured.rawBody, captured.signature, captured.eventId);
@@ -306,13 +406,26 @@ describe("Razorpay webhook payment lifecycle", () => {
     const request = signedEvent({ payment: { entity: paymentEntity() } }, "evt_duplicate_001");
     await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
 
-    const duplicate = await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
-    const reusedId = signedEvent({ payment: { entity: paymentEntity({ amount: 9000 }) } }, request.eventId);
-    const unknown = signedEvent({ payment: { entity: paymentEntity() } }, "evt_unknown_001", "payment.disputed");
+    const duplicate = await h.service.receiveWebhook(
+      request.rawBody,
+      request.signature,
+      request.eventId,
+    );
+    const reusedId = signedEvent(
+      { payment: { entity: paymentEntity({ amount: 9000 }) } },
+      request.eventId,
+    );
+    const unknown = signedEvent(
+      { payment: { entity: paymentEntity() } },
+      "evt_unknown_001",
+      "payment.disputed",
+    );
     await h.service.receiveWebhook(unknown.rawBody, unknown.signature, unknown.eventId);
 
     expect(duplicate).toEqual({ received: true, duplicate: true });
-    await expect(h.service.receiveWebhook(reusedId.rawBody, reusedId.signature, reusedId.eventId)).rejects.toMatchObject({ status: 409 });
+    await expect(
+      h.service.receiveWebhook(reusedId.rawBody, reusedId.signature, reusedId.eventId),
+    ).rejects.toMatchObject({ status: 409 });
     expect(h.payment.status).toBe("FAILED");
     expect(h.webhookEvents.get(unknown.eventId)?.status).toBe("IGNORED");
   });
@@ -321,12 +434,20 @@ describe("Razorpay webhook payment lifecycle", () => {
     const h = createHarness();
     const request = signedEvent({ payment: { entity: paymentEntity() } }, "evt_validation_001");
 
-    await expect(h.service.receiveWebhook(request.rawBody, undefined, request.eventId)).rejects.toMatchObject({ status: 401 });
-    await expect(h.service.receiveWebhook(request.rawBody, request.signature, undefined)).rejects.toMatchObject({ status: 401 });
-    await expect(h.service.receiveWebhook(request.rawBody, "bad-signature", request.eventId)).rejects.toMatchObject({ status: 401 });
+    await expect(
+      h.service.receiveWebhook(request.rawBody, undefined, request.eventId),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      h.service.receiveWebhook(request.rawBody, request.signature, undefined),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      h.service.receiveWebhook(request.rawBody, "bad-signature", request.eventId),
+    ).rejects.toMatchObject({ status: 401 });
     const malformed = Buffer.from("{");
     const signature = createHmac("sha256", webhookSecret).update(malformed).digest("hex");
-    await expect(h.service.receiveWebhook(malformed, signature, "evt_bad_json_001")).rejects.toMatchObject({ status: 400 });
+    await expect(
+      h.service.receiveWebhook(malformed, signature, "evt_bad_json_001"),
+    ).rejects.toMatchObject({ status: 400 });
   });
 
   it("retries after a database failure during payment processing", async () => {
@@ -334,11 +455,15 @@ describe("Razorpay webhook payment lifecycle", () => {
     const request = signedEvent({ payment: { entity: paymentEntity() } }, "evt_db_retry_001");
     h.failPaymentUpdate();
 
-    await expect(h.service.receiveWebhook(request.rawBody, request.signature, request.eventId)).rejects.toThrow("simulated payment table outage");
+    await expect(
+      h.service.receiveWebhook(request.rawBody, request.signature, request.eventId),
+    ).rejects.toThrow("simulated payment table outage");
     expect(h.payment.status).toBe("CREATED");
     expect(h.webhookEvents.has(request.eventId)).toBe(false);
 
-    await expect(h.service.receiveWebhook(request.rawBody, request.signature, request.eventId)).resolves.toMatchObject({ received: true });
+    await expect(
+      h.service.receiveWebhook(request.rawBody, request.signature, request.eventId),
+    ).resolves.toMatchObject({ received: true });
     expect(h.payment.status).toBe("FAILED");
     expect(h.webhookEvents.get(request.eventId)?.status).toBe("PROCESSED");
   });
@@ -346,7 +471,10 @@ describe("Razorpay webhook payment lifecycle", () => {
   it("can associate a failure with a known provider payment when order_id is null", async () => {
     const h = createHarness();
     h.payment.providerPaymentId = firstPaymentId;
-    const request = signedEvent({ payment: { entity: paymentEntity({ order_id: null }) } }, "evt_null_order_known_payment");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity({ order_id: null }) } },
+      "evt_null_order_known_payment",
+    );
 
     await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
 
@@ -362,7 +490,11 @@ describe("checkout verification and reconciliation", () => {
 
     const result = await h.service.reconcilePaymentAttempt(actor, bookingId, firstPaymentId);
 
-    expect(result).toMatchObject({ verified: true, paymentStatus: "failed", bookingStatus: "PAYMENT_PENDING" });
+    expect(result).toMatchObject({
+      verified: true,
+      paymentStatus: "failed",
+      bookingStatus: "PAYMENT_PENDING",
+    });
     expect(h.payment.status).toBe("FAILED");
     expect(h.booking.status).toBe("PAYMENT_PENDING");
   });
@@ -386,7 +518,9 @@ describe("checkout verification and reconciliation", () => {
   it("accepts order_id-null payments only when the provider confirms them in the order attempts", async () => {
     const h = createHarness();
     provider.fetch.mockResolvedValue(paymentEntity({ order_id: null }));
-    provider.fetchPayments.mockResolvedValue({ items: [{ id: firstPaymentId, order_id: orderId }] });
+    provider.fetchPayments.mockResolvedValue({
+      items: [{ id: firstPaymentId, order_id: orderId }],
+    });
 
     await h.service.reconcilePaymentAttempt(actor, bookingId, firstPaymentId);
 
@@ -398,7 +532,9 @@ describe("checkout verification and reconciliation", () => {
     const h = createHarness();
     provider.fetch.mockResolvedValue(paymentEntity({ order_id: "order_different" }));
 
-    await expect(h.service.reconcilePaymentAttempt(actor, bookingId, firstPaymentId)).rejects.toMatchObject({ status: 401 });
+    await expect(
+      h.service.reconcilePaymentAttempt(actor, bookingId, firstPaymentId),
+    ).rejects.toMatchObject({ status: 401 });
     expect(h.payment.status).toBe("CREATED");
   });
 
@@ -408,7 +544,10 @@ describe("checkout verification and reconciliation", () => {
 
     const result = await h.service.reconcilePaymentAttempt(actor, bookingId, firstPaymentId);
 
-    expect(result).toMatchObject({ paymentStatus: "review_required", bookingStatus: "PAYMENT_REVIEW_REQUIRED" });
+    expect(result).toMatchObject({
+      paymentStatus: "review_required",
+      bookingStatus: "PAYMENT_REVIEW_REQUIRED",
+    });
     expect(h.payment.status).toBe("REVIEW_REQUIRED");
   });
 
@@ -418,7 +557,10 @@ describe("checkout verification and reconciliation", () => {
 
     const result = await h.service.reconcilePaymentAttempt(actor, bookingId, firstPaymentId);
 
-    expect(result).toMatchObject({ paymentStatus: "review_required", bookingStatus: "PAYMENT_REVIEW_REQUIRED" });
+    expect(result).toMatchObject({
+      paymentStatus: "review_required",
+      bookingStatus: "PAYMENT_REVIEW_REQUIRED",
+    });
     expect(h.payment.status).toBe("REVIEW_REQUIRED");
   });
 
@@ -443,18 +585,22 @@ describe("checkout verification and reconciliation", () => {
   it("does not persist provider state for invalid checkout signatures or mismatched order IDs", async () => {
     const h = createHarness();
     const valid = checkoutSignature(orderId, firstPaymentId, checkoutSecret);
-    await expect(h.service.verifyCheckout(actor, {
-      bookingId,
-      razorpay_order_id: orderId,
-      razorpay_payment_id: firstPaymentId,
-      razorpay_signature: "0".repeat(64),
-    })).rejects.toMatchObject({ status: 401 });
-    await expect(h.service.verifyCheckout(actor, {
-      bookingId,
-      razorpay_order_id: "order_other_123",
-      razorpay_payment_id: firstPaymentId,
-      razorpay_signature: valid,
-    })).rejects.toMatchObject({ status: 401 });
+    await expect(
+      h.service.verifyCheckout(actor, {
+        bookingId,
+        razorpay_order_id: orderId,
+        razorpay_payment_id: firstPaymentId,
+        razorpay_signature: "0".repeat(64),
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      h.service.verifyCheckout(actor, {
+        bookingId,
+        razorpay_order_id: "order_other_123",
+        razorpay_payment_id: firstPaymentId,
+        razorpay_signature: valid,
+      }),
+    ).rejects.toMatchObject({ status: 401 });
 
     expect(provider.fetch).not.toHaveBeenCalled();
     expect(h.payment.status).toBe("CREATED");

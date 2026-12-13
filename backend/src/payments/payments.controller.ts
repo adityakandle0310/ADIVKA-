@@ -32,7 +32,8 @@ export class PaymentsController {
   @Post("verify")
   verify(
     @CurrentActor() actor: AuthenticatedActor,
-    @Body(new ZodValidationPipe(verifyPaymentSchema)) body: Parameters<PaymentsService["verifyCheckout"]>[1],
+    @Body(new ZodValidationPipe(verifyPaymentSchema))
+    body: Parameters<PaymentsService["verifyCheckout"]>[1],
   ) {
     return this.payments.verifyCheckout(actor, body);
   }

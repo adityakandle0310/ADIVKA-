@@ -59,10 +59,13 @@ Production configuration must explicitly set `DATABASE_URL`, `REDIS_URL`, `WEB_O
 pnpm db:generate
 pnpm db:validate
 pnpm lint
+pnpm format:check
 pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+Run `pnpm format` to format repository JavaScript, TypeScript, JSON, YAML, and CSS files.
 
 Database migration and seed commands require PostgreSQL. The PostgreSQL concurrency test runs only in CI’s disposable `adivka_test` database; local `pnpm test` skips it by default. To run it locally, first point `DATABASE_URL` at a dedicated database whose name ends in `_test` or `-test`, migrate and seed it, then set `RUN_DB_INTEGRATION=true` for `pnpm test`. Readiness and the worker also require Redis. The repository includes a GitHub Actions workflow for dependency installation, Prisma generation and validation, migration and seed, lint, typecheck, tests, and production builds.
 
