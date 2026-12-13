@@ -82,6 +82,14 @@ describe("HTTP authorization", () => {
     expect(notificationFindMany).not.toHaveBeenCalled();
   });
 
+  it("rejects an unknown development identity", async () => {
+    await request(app.getHttpServer())
+      .get("/api/v1/notifications/mine")
+      .set("x-dev-user-id", "unknown-user")
+      .expect(401);
+    expect(notificationFindMany).not.toHaveBeenCalled();
+  });
+
   it("scopes authenticated notification listing to that identity", async () => {
     await request(app.getHttpServer())
       .get("/api/v1/notifications/mine")
@@ -107,6 +115,34 @@ describe("HTTP authorization", () => {
       .set("x-dev-user-id", accounts.owner.id)
       .expect(403);
     expect(owners.pending).not.toHaveBeenCalled();
+  });
+
+  it("allows an admin to access admin-only routes", async () => {
+    owners.pending.mockResolvedValue([]);
+
+    await request(app.getHttpServer())
+      .get("/api/v1/admin/owners/pending")
+      .set("x-dev-user-id", accounts.admin.id)
+      .expect(200, []);
+
+    expect(owners.pending).toHaveBeenCalledOnce();
+  });
+
+  it("does not reveal another account's notification through the HTTP API", async () => {
+    await request(app.getHttpServer())
+      .patch("/api/v1/notifications/11111111-1111-4111-8111-111111111111/read")
+      .set("x-dev-user-id", accounts.guest.id)
+      .expect(404);
+
+    expect(notificationUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "11111111-1111-4111-8111-111111111111",
+          recipientId: accounts.guest.id,
+          readAt: null,
+        },
+      }),
+    );
   });
 
   it("allows an owner to access their own profile handler", async () => {

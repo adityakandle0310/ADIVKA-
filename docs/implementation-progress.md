@@ -70,7 +70,7 @@
 - Extended BullMQ with a pending-notification dispatcher and retryable Resend delivery. Delivery status and attempts are persisted; provider idempotency keys protect retries after ambiguous outcomes.
 - Added authenticated recipient-scoped notification listing/read APIs and an account notifications page.
 - Added forward-only migration `20261213170000_booking_notifications`; it has not been executed because PostgreSQL is stopped locally.
-- Added notification template, event-idempotency, cross-account read, and HTTP authorization tests. Current verification: backend 71 passed / 1 PostgreSQL integration skipped; frontend 6 passed. Type checks, ESLint, Prettier, Prisma validation, and backend build pass. Worker runtime and Resend delivery are unverified because Redis is stopped and no provider credentials were configured.
+- Added notification template, event-idempotency, cross-account read, and HTTP authorization tests. Current verification: backend 74 passed / 1 PostgreSQL integration skipped; frontend 6 passed. Type checks, ESLint, Prettier, Prisma validation, and backend build pass. Worker runtime and Resend delivery are unverified because Redis is stopped and no provider credentials were configured.
 - Owner-approval and refund notifications remain incomplete while those financial flows are blocked by unresolved policy decisions.
 
 ## Next milestone
