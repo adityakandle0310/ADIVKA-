@@ -18,7 +18,14 @@ interface BookingRow {
   paymentStatus: string | null;
   property: { id: string; slug: string; title: string; city: string; coverImage: string | null };
 }
-
+function formatBookingDate(value: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(value));
+}
 export function BookingList() {
   const { identity } = useIdentity();
   const [rows, setRows] = useState<BookingRow[]>([]);
@@ -113,7 +120,7 @@ export function BookingList() {
                   <Link href={`/account/bookings/${row.id}`}>{row.property.title}</Link>
                 </h3>
                 <p>
-                  {row.property.city} · {row.checkIn} to {row.checkOut} · {row.guestCount} guests ·{" "}
+                  {row.property.city} · {formatBookingDate(row.checkIn)} to {formatBookingDate(row.checkOut)} · {row.guestCount} guests ·{" "}
                   {row.roomCount} room{row.roomCount === 1 ? "" : "s"}
                 </p>
                 <p>

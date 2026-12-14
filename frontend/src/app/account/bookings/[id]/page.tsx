@@ -28,6 +28,14 @@ interface BookingDetails {
   payment: { status: string; providerOrderId: string | null; amountMinor: string } | null;
   statusHistory: Array<{ toStatus: string; reason: string | null; createdAt: string }>;
 }
+function formatBookingDate(value: string) {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(value));
+}
 
 export default function BookingDetailsPage() {
   const { id } = useParams<{ id: string }>();
@@ -76,7 +84,7 @@ export default function BookingDetailsPage() {
             <div>
               <span className="muted small">Dates</span>
               <p>
-                {booking.checkIn} to {booking.checkOut}
+                {formatBookingDate(booking.checkIn)} to {formatBookingDate(booking.checkOut)}
               </p>
             </div>
             <div>
