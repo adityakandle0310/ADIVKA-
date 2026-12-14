@@ -142,4 +142,248 @@ describe("PropertiesService owner management", () => {
     expect(cloudinary.deleteImage).not.toHaveBeenCalled();
     expect(propertyImage.delete).not.toHaveBeenCalled();
   });
+  it("uploads a valid property image and saves its Cloudinary details", async () => {
+    const file = {
+      mimetype: "image/jpeg",
+      buffer: Buffer.from([0xff, 0xd8, 0xff, ...Array(9).fill(0)]),
+      size: 12,
+    };
+    const image = {
+      id: "image-1",
+      propertyId: "property-1",
+      secureUrl: "https://res.cloudinary.com/test/image/upload/photo.jpg",
+      publicId: "adivka/properties/property-1/photo",
+      altText: "Hotel room",
+      sortOrder: 0,
+    };
+    const propertyImage = {
+      count: vi.fn().mockResolvedValue(0),
+      create: vi.fn().mockResolvedValue(image),
+    };
+    const prisma = {
+      property: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "property-1",
+          ownerProfileId: "profile-1",
+          status: "DRAFT",
+        }),
+      },
+      propertyImage,
+    };
+    const cloudinary = {
+      uploadPropertyImage: vi.fn().mockResolvedValue({
+        secureUrl: image.secureUrl,
+        publicId: image.publicId,
+      }),
+    };
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const service = new PropertiesService(prisma as never, audit as never, cloudinary as never);
+
+    await expect(service.addImage(owner, "property-1", file, "Hotel room")).resolves.toEqual(image);
+
+    expect(cloudinary.uploadPropertyImage).toHaveBeenCalledWith(file, "property-1");
+    expect(propertyImage.create).toHaveBeenCalledWith({
+      data: {
+        propertyId: "property-1",
+        secureUrl: image.secureUrl,
+        publicId: image.publicId,
+        altText: "Hotel room",
+        sortOrder: 0,
+      },
+    });
+    expect(audit.record).toHaveBeenCalled();
+  });
+
+  it("rejects invalid image content before uploading to Cloudinary", async () => {
+    const file = {
+      mimetype: "image/jpeg",
+      buffer: Buffer.from("not a valid jpeg"),
+      size: Buffer.from("not a valid jpeg").length,
+    };
+    const cloudinary = { uploadPropertyImage: vi.fn() };
+    const prisma = {
+      property: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "property-1",
+          ownerProfileId: "profile-1",
+          status: "DRAFT",
+        }),
+      },
+      propertyImage: { count: vi.fn() },
+    };
+    const service = new PropertiesService(prisma as never, {} as never, cloudinary as never);
+
+    await expect(service.addImage(owner, "property-1", file)).rejects.toThrow("valid JPEG");
+
+    expect(cloudinary.uploadPropertyImage).not.toHaveBeenCalled();
+    expect(prisma.propertyImage.count).not.toHaveBeenCalled();
+  });
+
+  it("does not upload more than 20 photographs for a property", async () => {
+    const file = {
+      mimetype: "image/jpeg",
+      buffer: Buffer.from([0xff, 0xd8, 0xff, ...Array(9).fill(0)]),
+      size: 12,
+    };
+    const cloudinary = { uploadPropertyImage: vi.fn() };
+    const prisma = {
+      property: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "property-1",
+          ownerProfileId: "profile-1",
+          status: "DRAFT",
+        }),
+      },
+      propertyImage: { count: vi.fn().mockResolvedValue(20) },
+    };
+    const service = new PropertiesService(prisma as never, {} as never, cloudinary as never);
+
+    await expect(service.addImage(owner, "property-1", file)).rejects.toThrow(
+      "up to 20 photographs",
+    );
+
+    expect(cloudinary.uploadPropertyImage).not.toHaveBeenCalled();
+  });
+
+  it("removes an uploaded Cloudinary image if database persistence fails", async () => {
+    const file = {
+      mimetype: "image/jpeg",
+      buffer: Buffer.from([0xff, 0xd8, 0xff, ...Array(9).fill(0)]),
+      size: 12,
+    };
+    const databaseError = new Error("Database write failed");
+    const cloudinary = {
+      uploadPropertyImage: vi.fn().mockResolvedValue({
+        secureUrl: "https://example.com/photo.jpg",
+        publicId: "adivka/properties/property-1/photo",
+      }),
+      deleteImage: vi.fn().mockResolvedValue(undefined),
+    };
+    const prisma = {
+      property: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "property-1",
+          ownerProfileId: "profile-1",
+          status: "DRAFT",
+        }),
+      },
+      propertyImage: {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockRejectedValue(databaseError),
+      },
+    };
+    const service = new PropertiesService(prisma as never, {} as never, cloudinary as never);
+
+    await expect(service.addImage(owner, "property-1", file)).rejects.toBe(databaseError);
+
+    expect(cloudinary.deleteImage).toHaveBeenCalledWith("adivka/properties/property-1/photo");
+  });
+
+  it("deletes an owned image from Cloudinary and the database", async () => {
+    const image = {
+      id: "image-1",
+      propertyId: "property-1",
+      publicId: "adivka/properties/property-1/photo",
+    };
+    const propertyImage = {
+      findFirst: vi.fn().mockResolvedValue(image),
+      delete: vi.fn().mockResolvedValue(image),
+      findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn(),
+    };
+    const auditLog = { create: vi.fn().mockResolvedValue({}) };
+    const cloudinary = { deleteImage: vi.fn().mockResolvedValue(undefined) };
+    const prisma = {
+      property: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "property-1",
+          ownerProfileId: "profile-1",
+          status: "DRAFT",
+        }),
+      },
+      propertyImage,
+      $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+        callback({ propertyImage, auditLog }),
+      ),
+    };
+    const service = new PropertiesService(prisma as never, {} as never, cloudinary as never);
+
+    await expect(service.removeImage(owner, "property-1", "image-1")).resolves.toEqual({
+      id: "image-1",
+      deleted: true,
+    });
+
+    expect(cloudinary.deleteImage).toHaveBeenCalledWith(image.publicId);
+    expect(propertyImage.delete).toHaveBeenCalledWith({ where: { id: "image-1" } });
+    expect(auditLog.create).toHaveBeenCalled();
+  });
+
+  it("preserves the database image record when Cloudinary deletion fails", async () => {
+    const image = {
+      id: "image-1",
+      propertyId: "property-1",
+      publicId: "adivka/properties/property-1/photo",
+    };
+    const propertyImage = {
+      findFirst: vi.fn().mockResolvedValue(image),
+      delete: vi.fn(),
+    };
+    const cloudinary = {
+      deleteImage: vi.fn().mockRejectedValue(new Error("Cloudinary unavailable")),
+    };
+    const prisma = {
+      property: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "property-1",
+          ownerProfileId: "profile-1",
+          status: "DRAFT",
+        }),
+      },
+      propertyImage,
+      $transaction: vi.fn(),
+    };
+    const service = new PropertiesService(prisma as never, {} as never, cloudinary as never);
+
+    await expect(service.removeImage(owner, "property-1", "image-1")).rejects.toThrow(
+      "Cloudinary unavailable",
+    );
+
+    expect(propertyImage.delete).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+  it.each(["PENDING", "REJECTED", "NEEDS_INFORMATION"] as const)(
+    "prevents a %s owner from submitting a property",
+    async (verificationStatus) => {
+      const prisma = {
+        property: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "property-1",
+            ownerProfileId: "profile-1",
+            bookingMode: "INSTANT",
+            status: "DRAFT",
+          }),
+        },
+        ownerProfile: {
+          findUnique: vi.fn().mockResolvedValue({
+            verificationStatus,
+          }),
+        },
+        roomType: {
+          count: vi.fn(),
+        },
+        propertyPolicy: {
+          findUnique: vi.fn(),
+        },
+      };
+
+      const service = new PropertiesService(prisma as never, {} as never, {} as never);
+
+      await expect(service.submit(owner, "property-1")).rejects.toThrow(
+        "Owner verification must be approved",
+      );
+
+      expect(prisma.roomType.count).not.toHaveBeenCalled();
+      expect(prisma.propertyPolicy.findUnique).not.toHaveBeenCalled();
+    },
+  );
 });

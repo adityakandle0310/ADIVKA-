@@ -45,6 +45,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  provider.createOrder.mockReset();
   vi.stubEnv("RAZORPAY_CAPTURE_AUTHORIZED", "false");
 });
 
@@ -74,7 +75,7 @@ function createHarness() {
   const payment: {
     id: string;
     bookingId: string;
-    providerOrderId: string;
+    providerOrderId: string | null;
     providerPaymentId: string | null;
     amountMinor: bigint;
     currency: string;
@@ -163,6 +164,7 @@ function createHarness() {
     payment: {
       findUnique: vi.fn(async () => ({ ...payment })),
       findFirst: vi.fn(async () => ({ ...payment })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
     },
     paymentWebhookEvent: {
       findUnique: vi.fn(async ({ where }: { where: { providerEventId: string } }) => {
@@ -189,8 +191,10 @@ function createHarness() {
       }
     }),
   };
-  const service = new PaymentsService(prisma as never, { record: vi.fn() } as never);
+  const audit = { record: vi.fn() };
+  const service = new PaymentsService(prisma as never, audit as never);
   return {
+    audit,
     service,
     tx,
     prisma,
@@ -222,6 +226,131 @@ function paymentEntity(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+describe("Razorpay test order creation", () => {
+  it("creates a new test order for a valid booking", async () => {
+    const h = createHarness();
+    h.payment.providerOrderId = null;
+
+    provider.createOrder.mockResolvedValue({
+      id: "order_new12345",
+      amount: 10000,
+      currency: "INR",
+    });
+
+    const result = await h.service.createTestOrder(actor, bookingId);
+
+    expect(result).toEqual({
+      orderId: "order_new12345",
+      amount: 10000,
+      currency: "INR",
+      keyId: "rzp_test_unit_only",
+      testMode: true,
+    });
+
+    expect(provider.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 10000,
+        currency: "INR",
+        notes: { bookingId },
+      }),
+    );
+
+    expect(h.prisma.payment.updateMany).toHaveBeenCalledTimes(2);
+    expect(h.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: actor.id,
+        action: "payment.test_order_created",
+        resource: "payment",
+        resourceId: paymentRowId,
+      }),
+    );
+  });
+
+  it("reuses an existing provider order instead of creating another", async () => {
+    const h = createHarness();
+
+    const result = await h.service.createTestOrder(actor, bookingId);
+
+    expect(result).toMatchObject({
+      orderId,
+      amount: 10000,
+      currency: "INR",
+      testMode: true,
+    });
+
+    expect(provider.createOrder).not.toHaveBeenCalled();
+    expect(h.prisma.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a booking that cannot be found for the guest", async () => {
+    const h = createHarness();
+
+    h.prisma.booking.findFirst.mockResolvedValueOnce(null as never);
+
+    await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow("Booking not found.");
+
+    expect(provider.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("rejects owner-approval bookings", async () => {
+    const h = createHarness();
+    h.booking.mode = "OWNER_APPROVAL";
+
+    await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow(
+      "Owner-approval checkout is disabled",
+    );
+
+    expect(provider.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("rejects an expired inventory hold", async () => {
+    const h = createHarness();
+    h.hold.expiresAt = new Date("2000-01-01T00:00:00.000Z");
+
+    await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow(
+      "The inventory hold has expired.",
+    );
+
+    expect(provider.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("prevents order creation when another request already claimed it", async () => {
+    const h = createHarness();
+    h.payment.providerOrderId = null;
+
+    h.prisma.payment.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow(
+      "Payment order creation is already in progress.",
+    );
+
+    expect(provider.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("marks the payment for review when the provider order creation fails", async () => {
+    const h = createHarness();
+    h.payment.providerOrderId = null;
+
+    provider.createOrder.mockRejectedValue(new Error("Simulated provider failure"));
+
+    await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow(
+      "The test payment order could not be confirmed.",
+    );
+
+    expect(h.prisma.payment.updateMany).toHaveBeenCalledTimes(2);
+
+    expect(h.prisma.payment.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "REVIEW_REQUIRED",
+          orderCreationToken: null,
+          orderCreationExpiresAt: null,
+        }),
+      }),
+    );
+  });
+});
 
 describe("Razorpay webhook payment lifecycle", () => {
   it("persists a valid signed payment.failed event", async () => {
