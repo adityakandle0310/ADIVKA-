@@ -40,6 +40,16 @@ export class OwnersController {
   ) {
     return this.owners.updateMine(actor, body.businessName);
   }
+
+  /** Reopens an eligible owner application and creates a new review-history entry. */
+  @Post("me/resubmit")
+  @RequireRoles(UserRole.OWNER)
+  resubmit(
+    @CurrentActor() actor: AuthenticatedActor,
+    @Body(new ZodValidationPipe(ownerProfileUpdateSchema)) body: { businessName: string },
+  ) {
+    return this.owners.resubmit(actor, body.businessName);
+  }
 }
 
 @Controller("admin/owners")

@@ -10,6 +10,13 @@ interface OwnerProfile {
   businessName: string | null;
   verificationStatus: string;
   verificationNote: string | null;
+  verificationRecords?: Array<{
+    id: string;
+    status: string;
+    reviewNote: string | null;
+    createdAt: string;
+    reviewedAt: string | null;
+  }>;
 }
 interface RoomType {
   id: string;
@@ -267,12 +274,35 @@ export default function OwnerPage() {
       {profile && (
         <OwnerProfileForm
           profile={profile}
-          onSaved={(updated) => {
+          onSaved={(updated, resubmitted) => {
             setProfile(updated);
-            setNotice("Owner profile updated.");
+            setNotice(
+              resubmitted
+                ? "Your revised application was submitted for admin review."
+                : "Owner profile updated.",
+            );
           }}
           onError={setError}
         />
+      )}
+      {profile?.verificationRecords && profile.verificationRecords.length > 0 && (
+        <section className="form-card" aria-labelledby="owner-verification-history">
+          <span className="eyebrow">Application history</span>
+          <h2 id="owner-verification-history">Verification decisions</h2>
+          <div className="list-stack">
+            {profile.verificationRecords.map((record) => (
+              <article className="list-row" key={record.id}>
+                <div>
+                  <strong>{record.status.replaceAll("_", " ").toLowerCase()}</strong>
+                  <p className="muted small">
+                    {new Date(record.reviewedAt ?? record.createdAt).toLocaleDateString("en-IN")}
+                  </p>
+                  {record.reviewNote && <p>{record.reviewNote}</p>}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
       {notice && (
         <p className="success-note" role="status" style={{ marginTop: 20 }}>
@@ -576,25 +606,40 @@ function OwnerProfileForm({
   onError,
 }: {
   profile: OwnerProfile;
-  onSaved: (profile: OwnerProfile) => void;
+  onSaved: (profile: OwnerProfile, resubmitted: boolean) => void;
   onError: (message: string) => void;
 }) {
-  const finalized =
-    profile.verificationStatus === "APPROVED" || profile.verificationStatus === "REJECTED";
+  const finalized = profile.verificationStatus === "APPROVED";
+  const canResubmit =
+    profile.verificationStatus === "REJECTED" || profile.verificationStatus === "NEEDS_INFORMATION";
+  const [submitting, setSubmitting] = useState(false);
   return (
     <form
       className="form-card owner-profile-form"
       onSubmit={async (event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        const resubmitted = canResubmit;
+        setSubmitting(true);
         try {
-          const updated = await apiFetch<OwnerProfile>("/owners/me", {
-            method: "PATCH",
-            body: JSON.stringify({ businessName: form.get("businessName") }),
-          });
-          onSaved(updated);
+          const updated = await apiFetch<OwnerProfile>(
+            resubmitted ? "/owners/me/resubmit" : "/owners/me",
+            {
+              method: resubmitted ? "POST" : "PATCH",
+              body: JSON.stringify({ businessName: form.get("businessName") }),
+            },
+          );
+          onSaved(updated, resubmitted);
         } catch (reason) {
-          onError(reason instanceof Error ? reason.message : "Owner profile could not be updated.");
+          onError(
+            reason instanceof Error
+              ? reason.message
+              : resubmitted
+                ? "Owner application could not be resubmitted."
+                : "Owner profile could not be updated.",
+          );
+        } finally {
+          setSubmitting(false);
         }
       }}
     >
@@ -605,19 +650,36 @@ function OwnerProfileForm({
           name="businessName"
           minLength={2}
           maxLength={150}
+          key={`${profile.id}:${profile.verificationStatus}:${profile.businessName ?? ""}`}
           defaultValue={profile.businessName ?? ""}
           disabled={finalized}
           required
         />
       </div>
       {finalized ? (
-        <p className="muted small">
-          Finalized owner details are locked. Contact support to request a review.
-        </p>
+        <p className="muted small">Approved owner details are finalized and locked.</p>
       ) : (
-        <button className="button button-outline button-small" type="submit">
-          Save owner profile
-        </button>
+        <>
+          {canResubmit && (
+            <p className="muted small">
+              Resubmitting returns this application to the admin review queue. Previous review notes
+              remain in its verification history.
+            </p>
+          )}
+          <button
+            className="button button-outline button-small"
+            disabled={submitting}
+            type="submit"
+          >
+            {submitting
+              ? canResubmit
+                ? "Submitting application…"
+                : "Saving profile…"
+              : canResubmit
+                ? "Resubmit for verification"
+                : "Save owner profile"}
+          </button>
+        </>
       )}
     </form>
   );

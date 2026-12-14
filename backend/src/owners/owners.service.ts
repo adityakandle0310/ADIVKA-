@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { UserRole } from "../generated/prisma/client.js";
 import type { AuthenticatedActor } from "../auth/identity.js";
 import { AuditService } from "../common/audit.service.js";
@@ -78,6 +83,64 @@ export class OwnersService {
           metadata: { previousBusinessName: profile.businessName, businessName },
         },
       });
+      return updated;
+    });
+  }
+
+  async resubmit(actor: AuthenticatedActor, businessName: string) {
+    if (actor.role !== UserRole.OWNER) {
+      throw new ForbiddenException("Only owner accounts can resubmit owner applications.");
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const profile = await tx.ownerProfile.findUnique({ where: { userId: actor.id } });
+      if (!profile) throw new NotFoundException("Owner profile not found.");
+      if (
+        profile.verificationStatus !== "REJECTED" &&
+        profile.verificationStatus !== "NEEDS_INFORMATION"
+      ) {
+        throw new ConflictException(
+          "Only rejected or needs-information applications can be resubmitted.",
+        );
+      }
+
+      const reopened = await tx.ownerProfile.updateMany({
+        where: {
+          id: profile.id,
+          userId: actor.id,
+          verificationStatus: { in: ["REJECTED", "NEEDS_INFORMATION"] },
+        },
+        data: {
+          businessName,
+          verificationStatus: "PENDING",
+          verificationNote: null,
+          verifiedAt: null,
+        },
+      });
+      if (reopened.count !== 1) {
+        throw new ConflictException(
+          "The application changed while it was being resubmitted. Refresh and try again.",
+        );
+      }
+
+      await tx.ownerVerification.create({
+        data: { ownerProfileId: profile.id, status: "PENDING" },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: "owner.application_resubmitted",
+          resource: "owner_profile",
+          resourceId: profile.id,
+          metadata: { previousStatus: profile.verificationStatus },
+        },
+      });
+
+      const updated = await tx.ownerProfile.findUnique({
+        where: { id: profile.id },
+        include: { verificationRecords: { orderBy: { createdAt: "desc" }, take: 10 } },
+      });
+      if (!updated) throw new NotFoundException("Owner profile not found.");
       return updated;
     });
   }
