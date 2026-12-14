@@ -17,6 +17,7 @@
     "format": "prettier --write \"**/*.{js,cjs,mjs,ts,tsx,json,yml,yaml,css}\"",
     "format:check": "prettier --check \"**/*.{js,cjs,mjs,ts,tsx,json,yml,yaml,css}\"",
     "test": "pnpm --recursive test",
+    "staging:smoke": "node scripts/staging-smoke.mjs",
     "db:generate": "pnpm --filter @adivka/api db:generate",
     "db:validate": "pnpm --filter @adivka/api db:validate",
     "db:migrate": "pnpm --filter @adivka/api db:migrate",
