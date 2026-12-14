@@ -142,6 +142,10 @@ export function PropertyDetail({
     () => property?.roomTypes.find((room) => room.id === roomTypeId) ?? null,
     [property, roomTypeId],
   );
+  const hasInsufficientAvailability =
+    selectedRoom !== null &&
+    selectedRoom.availableUnits !== null &&
+    selectedRoom.availableUnits < rooms;
   const nights = Math.max(
     1,
     Math.round(
@@ -180,6 +184,12 @@ export function PropertyDetail({
 
   async function startBooking() {
     if (!property || !selectedRoom) return;
+    if (hasInsufficientAvailability) {
+      setState(
+        `Only ${selectedRoom.availableUnits} room(s) available per night. Reduce the room count or choose different dates.`,
+      );
+      return;
+    }
     if (checkoutBusyRef.current) return;
     checkoutBusyRef.current = true;
     setCheckoutBusy(true);
@@ -581,7 +591,7 @@ export function PropertyDetail({
           </p>
           <button
             className="button button-primary"
-            disabled={!selectedRoom || checkoutBusy}
+            disabled={!selectedRoom || checkoutBusy || hasInsufficientAvailability}
             onClick={startBooking}
           >
             {checkoutBusy
