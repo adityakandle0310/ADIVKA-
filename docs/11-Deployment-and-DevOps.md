@@ -570,7 +570,7 @@ Do not assume that hosting a service in a particular region alone establishes re
 - [ ] Privacy policy and terms reviewed.
 - [ ] Cancellation and refund policies approved.
 - [ ] India-specific tax and invoicing requirements reviewed.
-- [ ] Owner KYC and verification process operational.
+- [ ] Owner verification process operational; applicable KYC requirements reviewed and any required Phase 2 document workflow approved and deployed.
 - [ ] Payout and settlement requirements validated.
 - [ ] Support and refund escalation process staffed.
 - [ ] Production smoke tests completed.
@@ -588,6 +588,10 @@ The following decisions must be resolved before production launch:
 7. Production email provider and sending-domain configuration.
 8. Incident response ownership and support escalation arrangements.
 9. Final production deployment approval and rollback responsibilities.
+
+### Read-only staging smoke check
+
+After an environment has been deployed, set `STAGING_API_URL` to its API base ending in `/api/v1` and `STAGING_WEB_URL` to its web origin, then run `pnpm staging:smoke`. The script performs GET requests to API liveness, API readiness, and the web homepage, and exits nonzero if any endpoint is unhealthy. It does not create records, run migrations, or provision infrastructure. The repository does not currently identify or provision a staging host.
 
 ## 16. Definition of Done
 

@@ -86,6 +86,7 @@ Test:
 - Role-based access control.
 - Property creation and management.
 - Owner verification and property publication.
+- Owner application resubmission from `REJECTED` and `NEEDS_INFORMATION`, including duplicate/concurrent resubmissions, approved/pending rejection, preserved review history, and owner-only HTTP access.
 - Search and availability endpoints.
 - Pricing and coupon validation.
 - Booking creation and cancellation.

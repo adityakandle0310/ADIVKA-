@@ -165,6 +165,8 @@ Requirements:
 
 ### 5.3 Owner Verification Documents
 
+This describes a future Phase 2 document workflow, not a Phase 1 capability. The current `OwnerVerification.documentReference` field alone does not enable upload, review, or retention behavior. Phase 1 owner verification is an administrative application review without government-document collection. Any applicable KYC workflow remains a production gate until requirements and handling controls are approved.
+
 Purpose: Store metadata and secure references for owner verification documents.
 
 Important fields:

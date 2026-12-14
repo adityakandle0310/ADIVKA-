@@ -22,6 +22,12 @@
 6. Only verified/approved owners may publish properties, subject to admin policy.
 7. India-specific tax, KYC, payout, refund and payment-provider requirements must be validated before production. Avoid hard-coded legal/tax assumptions.
 
+## Owner verification scope
+
+Phase 1 includes an owner application, administrative review, approval/rejection/needs-information decisions, and auditable status history. Owners may revise and resubmit rejected or needs-information applications through the dedicated resubmission flow. This is administrative owner verification; it does not collect government identity documents or provide third-party KYC verification.
+
+Document-based KYC submission, provider selection, eligibility rules, document access/retention, and legal interpretations are Phase 2 dependencies. The existing `OwnerVerification.documentReference` field is not an implemented document-submission workflow. Applicable KYC requirements remain a production launch gate after qualified business/legal/provider review.
+
 ## Open decisions before production
 
 - Cancellation and refund policy, including property-specific variations.
@@ -30,3 +36,4 @@
 - GST/invoice treatment, owner KYC requirements and applicable marketplace obligations.
 - Payment provider account approval and production webhook configuration.
 - Maps/geocoding, email/SMS/WhatsApp notification providers and hosting.
+- The allowed property/accommodation-type vocabulary for owner listings and guest search filters.

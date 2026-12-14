@@ -70,9 +70,18 @@
 - Extended BullMQ with a pending-notification dispatcher and retryable Resend delivery. Delivery status and attempts are persisted; provider idempotency keys protect retries after ambiguous outcomes.
 - Added authenticated recipient-scoped notification listing/read APIs and an account notifications page.
 - Added forward-only migration `20261213170000_booking_notifications`; it has not been executed because PostgreSQL is stopped locally.
-- Added notification template, event-idempotency, cross-account read, and HTTP authorization tests. Current verification: backend 74 passed / 1 PostgreSQL integration skipped; frontend 6 passed. Type checks, ESLint, Prettier, Prisma validation, and backend build pass. Worker runtime and Resend delivery are unverified because Redis is stopped and no provider credentials were configured.
+- Added notification template, event-idempotency, cross-account read, and HTTP authorization tests. Current verification after this slice: backend 74 passed / 1 PostgreSQL integration skipped; frontend 6 passed. Worker runtime and Resend delivery were not exercised because Redis was stopped and no provider credentials were configured.
 - Owner-approval and refund notifications remain incomplete while those financial flows are blocked by unresolved policy decisions.
 
-## Next milestone
+## Owner resubmission and readiness continuation — 2026-12-14
 
-Push this branch and review CI against its disposable PostgreSQL service, including migrations, seed and the concurrent inventory test. Finish owner-approval/refund policy, approved tax/fee rules, staging infrastructure, KYC and payout workflows before claiming Phase 1 complete.
+- Implemented owner resubmission for `REJECTED` and `NEEDS_INFORMATION` profiles through `POST /api/v1/owners/me/resubmit`. A conditional update prevents duplicate concurrent reopening, resets the current status/note/timestamp, adds a new pending verification record, preserves prior review history, and writes an audit event. Pending and approved applications cannot resubmit.
+- Added owner UI for resubmission and a verification-history timeline, plus service and HTTP authorization tests. The focused tests pass: 11 tests.
+- Reviewed the approved requirements: property-type filtering is required, but no supported property type vocabulary exists. It is recorded as a product taxonomy decision rather than adding guessed categories.
+- Clarified that administrative owner review is Phase 1, while document-based KYC collection/provider integration is Phase 2 and a production gate if validated requirements require it.
+- Added `pnpm staging:smoke`, a read-only API liveness/readiness and web homepage check. It passed against a local HTTP test server; no deployed staging host was contacted.
+- Current complete local verification: backend 169 passed / 2 PostgreSQL integration tests skipped; frontend 6 passed; backend and frontend typecheck/lint/build pass; Prisma client generation/validation and configured root formatting check pass; `docker compose config --quiet` passes. Docker Desktop is stopped and PostgreSQL/Redis/API/web/worker listeners are absent, so database migrations/seeds and service/runtime checks were not run.
+
+## Remaining gates
+
+Keep owner-approval bookings, paid cancellation/refunds and related notifications disabled until payment authorization/capture, inventory retention, deadlines, refund handling and cancellation policies are approved. Resolve the property-type vocabulary. Select/provision staging infrastructure and configure provider credentials before live session, email/SMS, Cloudinary, Razorpay-test, worker, migration and end-to-end checks. KYC document workflow and payouts remain Phase 2/production dependencies, not inferred Phase 1 implementation.

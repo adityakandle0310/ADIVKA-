@@ -150,6 +150,8 @@ The property search endpoint should support:
 - `sort`
 - Selected property filters, such as amenities and property type.
 
+The current implementation supports city, dates, guest/room counts, availability, price bounds, amenities, sorting, and pagination. `propertyType` is not yet accepted because the approved requirements do not define a supported category vocabulary; add the filter only after that vocabulary is approved.
+
 ### Date and timezone rules
 
 - Use ISO 8601 date format (`YYYY-MM-DD`) for accommodation check-in and check-out dates.
@@ -274,6 +276,8 @@ These states must be finalized against the approved booking/payment workflow and
 
 ## 5. Owner APIs
 
+The table below is the target API surface from the requirements baseline. The routes currently implemented in this repository are listed separately below; entries that have no implemented route are not evidence of completed functionality.
+
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | `/owner/profile` | Retrieve owner profile |
@@ -296,6 +300,34 @@ These states must be finalized against the approved booking/payment workflow and
 | GET | `/owner/finance` | Retrieve authorized financial summaries |
 | GET | `/owner/payouts` | List payout and settlement records for the authenticated owner |
 | GET | `/owner/payouts/:payoutId` | Retrieve an authorized payout with its booking allocations and adjustments |
+
+### Implemented owner routes
+
+All routes are under `/api/v1` and require an authenticated owner, except `POST /owners/apply`, which requires a guest account.
+
+| Method | Endpoint | Current behavior |
+|---|---|---|
+| POST | `/owners/apply` | Create one pending owner application for a guest account. |
+| GET | `/owners/me` | Retrieve the authenticated owner's profile and recent verification history. |
+| PATCH | `/owners/me` | Update the permitted profile fields while review is not finalized. |
+| POST | `/owners/me/resubmit` | Resubmit a rejected or needs-information application with an updated business name; clears the current review note and creates a new pending history entry. |
+| GET | `/owner/properties` | List the authenticated owner's properties. |
+| POST | `/owner/properties` | Create a property draft. |
+| PATCH | `/owner/properties/:id` | Update an owned property draft. |
+| POST | `/owner/properties/:id/submit` | Submit an eligible owned property for review. |
+| PATCH | `/owner/properties/:id/withdraw` | Withdraw an owned property from review/publication. |
+| POST | `/owner/properties/:id/room-types` | Add a room type to an owned property. |
+| PATCH | `/owner/properties/room-types/:roomTypeId` | Update an owned room type. |
+| POST | `/owner/properties/room-types/:roomTypeId/deactivate` | Safely deactivate an owned room type. |
+| POST | `/owner/properties/room-types/:roomTypeId/activate` | Reactivate an owned room type. |
+| PUT | `/owner/properties/:id/policies` | Update policies for an owned property. |
+| POST | `/owner/properties/:id/images` | Upload an image for an owned property. |
+| PUT | `/owner/properties/:id/images/order` | Reorder images for an owned property. |
+| DELETE | `/owner/properties/:id/images/:imageId` | Remove an image from an owned property. |
+| PUT | `/owner/properties/room-types/:roomTypeId/inventory` | Update inventory for an owned room type. |
+| GET | `/bookings/owner` | List bookings associated with the authenticated owner's properties. |
+
+The owner resubmission endpoint does not upload or accept identity documents. Document-based KYC is a Phase 2 workflow and must not be inferred from `OwnerVerification.documentReference`.
 
 ### Owner API security requirements
 

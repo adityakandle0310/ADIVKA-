@@ -84,7 +84,7 @@ The architecture will initially follow a modular monolith approach. Microservice
 #### 5.2 Property Owner Features
 
 - [ ] Owner registration and profile management.
-- [ ] Submit required owner verification information.
+- [ ] Submit an owner application for administrative verification (Phase 1); document-based KYC is a Phase 2 dependency after requirements are validated.
 - [ ] Create and manage multiple properties.
 - [ ] Upload property images through Cloudinary.
 - [ ] Manage property descriptions and amenities.

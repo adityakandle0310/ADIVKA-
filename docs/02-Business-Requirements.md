@@ -146,6 +146,8 @@ The following matters require qualified business, legal, tax, and provider valid
 - Marketplace obligations and merchant-of-record responsibilities.
 - Payment collection, authorization, capture, refund, and settlement arrangements.
 - Razorpay production approval and webhook configuration.
+
+Phase 1 owner verification is the administrative owner-application workflow. Document-based KYC collection and provider verification belong to Phase 2 after requirements are validated; applicable KYC obligations remain a production launch gate.
 - Cancellation, refund, and chargeback policies.
 - Data protection, retention, and privacy obligations.
 - Owner payout timing and financial reconciliation procedures.

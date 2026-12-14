@@ -1,53 +1,72 @@
 # ADIVKA Phase 1 Completion Report
 
-**Date:** 2026-12-11 | **Branch:** `codex/phase-1-completion` | **Baseline:** `c67a487`
+**Date:** 2026-12-14 | **Branch:** `codex/phase-1-completion` | **Baseline:** `c67a487`
 
-## Delivered in this branch
+## Executive status
 
-- Added administrator-only commission rule list, creation, effective dating, and deactivation endpoints.
-- Added an admin console for commission rule versions and change reasons.
-- Added idempotent rule creation with payload conflict detection, overlap checks, serializable transaction retries, audit records, and response filtering for internal idempotency hashes.
-- Added the forward-only migration for commission idempotency data and service tests for replacement, idempotency replay, payload conflict, and deactivation.
-- Added nightly price-range filters, exact amenity matching, and low/high nightly-price sorting to the public search API and results form.
-- Added threaded guest/owner and Admin/Support conversations, transactional opening messages, status audit history, resolved-ticket reopening and a migration backfill for existing tickets.
-- Added the repository audit and updated setup/progress documentation with current evidence and limitations.
+- **Phase 1 engineering: PARTIALLY COMPLETE.** Implemented and tested foundations, authentication, owner/property management, notifications, support, commissions, and instant booking are present. Owner-approval payments/refunds, approved property-type filters, database runtime verification, and authenticated browser journeys remain incomplete.
+- **Production readiness: NOT READY.** PostgreSQL/Redis, staging hosting, live provider configuration, business/legal policies, monitoring and recovery evidence are unavailable or unresolved.
 
-The code supports commission rates in basis points against the existing `ROOM_SUBTOTAL` basis. Booking snapshots remain unchanged when future rules change. Tax treatment, owner settlement and payout terms still require business approval before production use.
+The existing repository and branch were preserved. No project regeneration, destructive database operation, Docker-volume deletion, or push was performed.
 
-## Verification
+## Implemented work
 
-- `pnpm db:generate` — passed.
-- `pnpm db:validate` — passed.
-- `docker compose config --quiet` — passed.
-- `pnpm lint` — passed.
-- `pnpm typecheck` — passed after the production build refreshed Next.js route types.
-- `pnpm test` — passed: 40 backend tests and 6 frontend tests; one PostgreSQL concurrency test skipped because no PostgreSQL service is running locally.
-- `pnpm build` — passed for NestJS and Next.js.
-- Migration deployment, seed, Redis readiness and database concurrency remain unverified locally. The CI workflow is configured to perform migration, seed and integration checks against disposable PostgreSQL on push.
-- The branch was pushed, but its remote CI result was not verified from this environment.
-- No Razorpay, Cloudinary, email, SMS, or staging provider was contacted.
+- Workspace formatting, lint/typecheck/build scripts and CI checks.
+- Email/password registration and login, Argon2id, Redis-backed production session configuration, CSRF protection, session revocation, email verification, optional phone verification, account recovery, and account security UI.
+- Owner application review, profile editing, audit history, and a new safe resubmission workflow for `REJECTED` and `NEEDS_INFORMATION` applications. Resubmission conditionally reopens the profile, clears its current review note and verification timestamp, appends a new `PENDING` history record, and keeps prior review records intact. The owner page now provides resubmission and review history.
+- Property lifecycle and policies; room types, amenities, bed configuration, inventory, property image ordering/removal, and guest-facing details/search filters.
+- Instant booking holds, payment verification/webhooks, commission rules/snapshots, support ticket threads/status, recipient-scoped booking notifications, and retryable notification jobs.
+- Read-only staging health helper at [`scripts/staging-smoke.mjs`](../scripts/staging-smoke.mjs).
 
-## Staging readiness
+The resubmission implementation is in [`owners.service.ts`](../backend/src/owners/owners.service.ts), its owner-only HTTP route is in [`owners.controller.ts`](../backend/src/owners/owners.controller.ts), and the owner experience is in [`page.tsx`](../frontend/src/app/owner/page.tsx).
 
-There is no selected hosting provider, region, managed database, Redis service, or deployment target in this repository. Staging is therefore documented but not provisioned or smoke-tested. Before calling the release staging-ready:
+## Verification evidence
 
-1. Approve hosting region, database/Redis providers, domain, and separate staging credentials.
-2. Create isolated staging PostgreSQL and Redis resources. Keep production data and credentials separate; do not run destructive test fixtures outside a disposable database.
-3. Configure staging API variables from [`backend/.env.example`](../backend/.env.example) and the web API URL from [`frontend/.env.example`](../frontend/.env.example). Use Razorpay Test Mode and provider test credentials only.
-4. Build and deploy the API, web app, and inventory worker. Apply forward-only Prisma migrations in a release step after a verified database backup/snapshot; seed only a newly created staging database.
-5. Verify `/api/v1/health/live` and `/api/v1/health/ready`, then exercise guest discovery, owner submission/review, instant booking, payment verification/webhook delivery, commission snapshot persistence, support submission, and worker expiry using staging-only accounts and inventory.
-6. Record migration output, smoke-test results, provider delivery evidence, rollback steps, and the deployed commit. Roll application versions back only when the current schema remains compatible; correct database changes with a new forward migration.
+| Check | Result |
+|---|---|
+| Backend Vitest suite | **169 passed, 2 skipped** across 22 files. Both skips are PostgreSQL integration tests. |
+| Frontend Vitest suite | **6 passed** across 2 files. |
+| Backend typecheck and ESLint | Passed. |
+| Frontend typecheck and ESLint | Passed. |
+| Backend/Nest production build | Passed. |
+| Frontend/Next production build | Passed; `/owner` and `/account/notifications` are included. |
+| Prisma client generation and schema validation | Passed. |
+| Root configured Prettier check | Passed. |
+| Docker Compose configuration | `docker compose config --quiet` passed. |
+| Owner resubmission tests | 11 focused service/HTTP tests passed. |
+| Staging smoke helper | Passed against a local HTTP test server. This verifies the helper only, not a deployed staging environment. |
 
-Production authentication is unavailable, so end-to-end authenticated staging acceptance cannot pass yet. The detailed infrastructure requirements remain in [`docs/11-Deployment-and-DevOps.md`](11-Deployment-and-DevOps.md).
+The installed `pnpm` wrapper attempted to create a symlink in its sandboxed package store and failed with `EPERM`; workspace checks were therefore run through the already-installed package binaries using the commands behind the workspace scripts. No lockfile was changed.
 
-## Remaining Phase 1 work
+The current environment has no PostgreSQL or Redis listener, Docker Desktop is stopped, `DATABASE_URL` is unset, and `backend/.env` is absent. Therefore migrations, seed, database concurrency tests, API/worker/frontend runtime checks, and Redis-backed session/queue behavior were not verified. No Playwright/browser E2E runner is configured in the workspace. No GitHub CLI is installed, so a remote CI run was not inspected.
 
-- Production registration, login, logout, recovery, contact verification, secure sessions, CSRF protection and revocation; identity/session provider and email/SMS delivery decisions are open.
-- Owner-approval booking authorization/capture behavior, cancellation eligibility, refund timing and provider refund operations.
-- Notification producers, retryable delivery jobs and a selected email adapter.
-- Support response notifications and ticket assignment.
-- Property-type filters; owner room editing, structured listing policies and additional media lifecycle operations.
-- Owner KYC and payout workflow, tax/fee policy, admin reporting and audit viewer.
-- Managed staging and production hosting, monitoring, backups and an authenticated end-to-end smoke suite.
+No live Resend, Twilio, Cloudinary, or Razorpay operation was performed. Provider integrations are not considered externally verified from unit or HTTP mocks.
 
-See [`phase-1-completion-audit.md`](phase-1-completion-audit.md) for the requirement-by-requirement evidence and current implementation status. Phase 1 remains **partially implemented** and must not be represented as complete or production-ready.
+## Remaining engineering and production blockers
+
+| Area | Status and required input |
+|---|---|
+| Owner-approval booking | Safely disabled. Requires an approved approval deadline, inventory retention, Razorpay authorization/capture/void strategy, expiry and owner rejection outcomes. |
+| Paid cancellation and refunds | Safely disabled. Requires cancellation/partial-refund policy and provider refund/reconciliation behavior. Refund record/API processing is incomplete. |
+| Property-type filtering | SRS requires it, but the approved property/accommodation category vocabulary is missing. Product must define allowed values before schema, owner forms and search filters are added. |
+| Pricing, tax and settlement | A full server-side quote with approved fees/tax is absent. Tax, invoicing, commission taxation and settlement terms require business/legal approval. |
+| PostgreSQL/Redis runtime | Not available in this environment. Start a working Docker/native service, verify `adivka_test`, apply forward migrations only to the intended database, then run both integration tests. No database changes were attempted. |
+| Staging | Smoke command and setup guidance exist, but a hosting provider, region, managed PostgreSQL/Redis, domain and staging credentials have not been selected or provisioned. |
+| External providers | Resend/Twilio, Cloudinary and Razorpay test credentials were not configured. Live delivery/upload/provider behavior remains unverified. Razorpay production keys remain intentionally rejected. |
+| Document-based KYC | **Phase 2 scope**, not a Phase 1 implementation gap. `OwnerVerification.documentReference` is not a document-submission workflow. Validate requirements and retention/access controls before production if KYC is applicable. |
+| Payouts and monitoring/recovery | Phase 2/production readiness dependencies; provider, compliance and operational decisions are unresolved. |
+
+## Database and Git safety
+
+- Branch: `codex/phase-1-completion`; the configured `origin` remote was left unchanged.
+- No database migration or seed was run because no database URL or service was available. Existing data and Docker volumes were not modified.
+- No push was performed. Commits for this continuation are recorded in Git; the working tree still contains separately preserved user/tool changes that were present before this assignment.
+- See [`phase-1-completion-audit.md`](phase-1-completion-audit.md) and [`implementation-progress.md`](implementation-progress.md) for requirement-level status and chronological evidence.
+
+## Required next steps
+
+1. Provide an approved property-type vocabulary and the owner-approval/cancellation/refund/payment rules.
+2. Start or provision isolated PostgreSQL and Redis, verify the database name is `adivka_test`, then run migration/seed/integration checks without touching `adivka`.
+3. Select and provision a staging target; configure staging-only secrets and run `pnpm staging:smoke` plus authenticated guest/owner/admin acceptance journeys.
+4. Configure provider test credentials and verify email, Cloudinary and Razorpay test-mode flows; keep production payment credentials disabled until separately approved.
+5. Keep KYC documents, payouts and advanced financial operations in Phase 2 until their applicable requirements are validated.

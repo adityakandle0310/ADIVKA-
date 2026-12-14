@@ -28,6 +28,8 @@ pnpm worker
 
 The web app is at `http://127.0.0.1:3000`, the API at `http://127.0.0.1:4000/api/v1`, Swagger at `http://127.0.0.1:4000/docs`, and liveness/readiness at `/api/v1/health/live` and `/api/v1/health/ready`.
 
+For a deployed environment, set `STAGING_API_URL` to the API base ending in `/api/v1` and `STAGING_WEB_URL` to the web origin, then run `pnpm staging:smoke`. This read-only check exercises API liveness/readiness and the web homepage. It does not provision or deploy a staging environment.
+
 The development seed creates clearly named local Guest, Owner, and Admin identities, one approved sample property, nightly inventory, and a zero-rate development commission rule. In local mode, select an identity in the site header. The API reads its actual role from the database. This adapter is disabled in production and is not a production sign-in system.
 
 Email/password account registration and sign-in are also available at `/login`. Verification and password recovery messages require Resend credentials; SMS verification remains disabled until Twilio is configured. Seeded local identities remain available for exercising guest, owner, admin, and support role flows.
@@ -36,14 +38,14 @@ Email/password account registration and sign-in are also available at `/login`. 
 
 - Live property search with nightly price and amenity filters, price sorting, availability checks, and property detail pages.
 - Owner applications, property drafts, room types, inventory ranges, and listing submission.
-- Admin owner verification and property review queues.
+- Admin owner verification and property review queues, including owner resubmission after rejection or a request for information.
 - Serializable booking holds, idempotent booking creation, expiration jobs, and booking history.
 - Razorpay sandbox order creation, signature verification, webhook verification/deduplication, and server-side confirmation of captured payments.
 - Admin-only versioned commission rules with idempotent writes, effective dates, audit history, and immutable booking-time snapshots.
 - Optional server-side Cloudinary image uploads with ownership checks, MIME and file-signature checks, and an 8 MB limit.
 - Guest saved stays and threaded support conversations with owner/admin/support authorization.
 
-Production account authentication now uses database-backed Argon2id credentials, `express-session` with Redis storage, HttpOnly cookies, CSRF protection and session-version revocation. Resend is the configured transactional-email adapter for verification and account recovery; production startup requires its credentials. SMS remains disabled until a Twilio account is configured. Other marketplace decisions still block safe implementation: owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and settlement terms; owner KYC and payouts; and production hosting. Accordingly, owner-approval checkout, paid-booking cancellation/refunds, and payouts are not exposed. Commission rates can be configured by an administrator, but final tax and settlement terms need review before production use. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
+Production account authentication now uses database-backed Argon2id credentials, `express-session` with Redis storage, HttpOnly cookies, CSRF protection and session-version revocation. Resend is the configured transactional-email adapter for verification and account recovery; production startup requires its credentials. SMS remains disabled until a Twilio account is configured. Administrative owner-application review is implemented; document-based KYC is Phase 2 and remains a production gate pending validated requirements. Other marketplace decisions still block safe implementation: owner-approval payment authorization/capture and expiry policy; cancellation, refund, tax and settlement terms; payouts; and production hosting. Accordingly, owner-approval checkout, paid-booking cancellation/refunds, and payouts are not exposed. Commission rates can be configured by an administrator, but final tax and settlement terms need review before production use. Razorpay code only accepts `rzp_test_` key IDs and cannot run a production payment.
 
 Cloudinary uploads require all three backend variables (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`). Without them, the API returns an explicit unavailable response. No provider account is created by this repository setup.
 
