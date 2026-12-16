@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { buildSearchQuery } from "@/lib/api";
+import { PROPERTY_CATEGORY_OPTIONS } from "@/lib/property-categories";
 
 function dateString(offset: number) {
   const date = new Date();
@@ -24,6 +25,7 @@ export function SearchForm({
     minPrice?: string;
     maxPrice?: string;
     amenities?: string;
+    category?: string;
     sort?: string;
   };
 }) {
@@ -36,6 +38,7 @@ export function SearchForm({
   const [minPrice, setMinPrice] = useState(initialValues?.minPrice ?? "");
   const [maxPrice, setMaxPrice] = useState(initialValues?.maxPrice ?? "");
   const [amenities, setAmenities] = useState(initialValues?.amenities ?? "");
+  const [category, setCategory] = useState(initialValues?.category ?? "");
   const [sort, setSort] = useState(initialValues?.sort ?? "recommended");
   const [error, setError] = useState("");
 
@@ -51,7 +54,7 @@ export function SearchForm({
     }
     setError("");
     router.push(
-      `/search?${buildSearchQuery({ city, checkIn, checkOut, guests, rooms, minPrice, maxPrice, amenities, sort })}`,
+      `/search?${buildSearchQuery({ city, checkIn, checkOut, guests, rooms, minPrice, maxPrice, amenities, category, sort })}`,
     );
   }
 
@@ -102,6 +105,17 @@ export function SearchForm({
           {[1, 2, 3, 4].map((count) => (
             <option key={count} value={count}>
               {count} room{count > 1 ? "s" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>Property type</span>
+        <select value={category} onChange={(event) => setCategory(event.target.value)}>
+          <option value="">All property types</option>
+          {PROPERTY_CATEGORY_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

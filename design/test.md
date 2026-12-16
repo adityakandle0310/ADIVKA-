@@ -88,6 +88,7 @@ All test data must be isolated and reproducible.
 
 ### 4.2 Property and Owner Verification
 
+- [x] All seven approved listing categories are accepted, and unsupported categories are rejected.
 - [ ] Owners can create and edit their own draft properties.
 - [ ] Invalid property information, room capacity, dates, and pricing are rejected.
 - [ ] Unpublished, rejected, or unapproved properties do not appear in public search.
@@ -99,6 +100,7 @@ All test data must be isolated and reproducible.
 
 ### 4.3 Search, Availability, and Pricing
 
+- [x] Approved property-category search filter accepts only Hotel, Resort, Homestay, Guest House, Hostel, Apartment, or Villa.
 - [ ] Search filters, sorting, pagination, and maximum page sizes work correctly.
 - [ ] Invalid or past dates, zero guests, and capacity overflow are rejected.
 - [ ] Property availability is calculated correctly for the requested date range.
@@ -133,19 +135,18 @@ All test data must be isolated and reproducible.
 
 ### 4.6 Owner-Approval Booking
 
-- [ ] A successful payment verification moves the booking to `PENDING_OWNER_APPROVAL` rather than directly to `CONFIRMED`.
-- [ ] Only an authorized owner can approve or reject their own booking requests.
-- [ ] An unauthorized owner cannot approve or reject another owner's booking.
-- [ ] Owner approval within the configured deadline triggers inventory revalidation.
-- [ ] A booking is confirmed only after authorized approval and successful inventory revalidation.
-- [ ] Owner rejection triggers the configured refund, void, or compensation workflow.
-- [ ] Owner approval deadline expiry triggers the configured timeout workflow.
-- [ ] A booking cannot be approved after it has expired or entered an incompatible final state.
-- [ ] Concurrent approval and timeout operations cannot produce conflicting final states.
-- [ ] Owner decisions record the actor, timestamp, and audit event.
+- [x] An owner-approval request enters `PENDING_OWNER_APPROVAL` without creating a payment record/order or collecting payment, while holding inventory for two hours.
+- [x] The correct owner and an administrator can approve; another owner is rejected.
+- [x] Owner approval at the exact two-hour deadline is rejected.
+- [x] Approval extends inventory for 15 minutes and creates one payment record.
+- [x] Owner rejection releases held inventory once; replaying the action does not release twice.
+- [x] The two-hour approval expiry and 15-minute payment expiry are idempotent and release inventory once.
+- [x] A verified captured owner-approved payment confirms only within the valid payment window; late capture/authorization goes to review.
+- [x] Competing owner-approval booking attempts cannot reserve the last unit more than once.
+- [x] Owner decisions record the actor and transition in booking history and audit records.
 - [ ] Guest and owner interfaces display the correct pending, approved, rejected, or expired status.
 
-**Important:** The payment authorization/capture strategy for owner-approval bookings must be validated with Razorpay and applicable legal and operational requirements before production. Tests must reflect the approved provider integration; they must not assume an unsupported authorization or delayed-capture capability.
+**Verified implementation (2026-12-16):** exact two-hour and 15-minute cutoffs are enforced server-side. Owner pending/action/expiry and payment-window UI are implemented; automated browser end-to-end coverage remains outstanding.
 
 ### 4.7 Payments, Webhooks, and Refunds
 
@@ -235,7 +236,7 @@ All test data must be isolated and reproducible.
 | BUG-14 | Rate-limit bypass is attempted by changing identity keys | Correct identity-based limits remain enforced |
 | BUG-15 | Guessed or shared private verification URL is accessed | Access is denied unless the requester is authorized |
 | BUG-16 | Administrator repeats refund or approval action | Idempotent or safely rejected; audit event recorded |
-| BUG-17 | Owner rejects a booking after payment verification | Correct rejection and configured refund/void workflow; no confirmation |
+| BUG-17 | Owner rejects a booking request | No payment order or collection; request closes and any active hold is released under the approved policy |
 | BUG-18 | Owner approval occurs after the configured deadline | Approval is rejected; timeout workflow remains authoritative |
 | BUG-19 | Owner approves after inventory has become unavailable | Booking is not confirmed; configured compensation workflow begins |
 | BUG-20 | Commission rule changes after a booking is created | Existing booking commission snapshot remains unchanged |
@@ -350,13 +351,11 @@ A release is ready for production consideration only when:
 The following decisions must be finalized before their corresponding production tests can be considered complete:
 
 1. What are the expected peak concurrent users and booking request rates?
-2. What are the owner approval deadline and inventory hold expiry duration?
-3. What cancellation, refund, and exception policies will apply?
-4. Which payment authorization/capture approach is supported and approved for owner-approval bookings?
-5. Is inventory managed as individually bookable units or room-type quantities per date?
-6. What are the final commission percentage, calculation basis, rounding, and tax rules?
-7. What are the payout eligibility, settlement, and reconciliation rules?
-8. Which tests must run on every pull request, and which are required before release?
-9. What are the approved performance and recovery targets?
+2. What cancellation, refund, and exception policies will apply?
+3. Is inventory managed as individually bookable units or room-type quantities per date?
+4. What are the final commission percentage, calculation basis, rounding, and tax rules?
+5. What are the payout eligibility, settlement, and reconciliation rules?
+6. Which tests must run on every pull request, and which are required before release?
+7. What are the approved performance and recovery targets?
 
 These decisions must be reflected in the relevant requirements, implementation, and test cases before production release.

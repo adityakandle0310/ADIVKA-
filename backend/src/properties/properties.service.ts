@@ -72,6 +72,9 @@ export class PropertiesService {
     const amenityCondition = input.amenities.length
       ? Prisma.sql`AND p."amenities" @> ARRAY[${Prisma.join(input.amenities)}]::text[]`
       : Prisma.empty;
+    const categoryCondition = input.category
+      ? Prisma.sql`AND p."category" = ${input.category}::"PropertyCategory"`
+      : Prisma.empty;
     const minPriceCondition =
       input.minPriceMinor !== undefined
         ? Prisma.sql`AND rt."basePriceMinor" >= ${input.minPriceMinor}`
@@ -110,12 +113,13 @@ export class PropertiesService {
           ? Prisma.sql`"startingPrice" DESC, "city" ASC, "title" ASC`
           : Prisma.sql`"city" ASC, "title" ASC`;
     const matches = Prisma.sql`
-      SELECT p."id", p."city", p."title",
+      SELECT p."id", p."city", p."title", p."category",
         (SELECT MIN(rt."basePriceMinor") FROM "room_types" rt WHERE rt."propertyId" = p."id" AND ${matchingRoom}) AS "startingPrice"
       FROM "properties" p
       WHERE p."status" = 'APPROVED'::"PropertyStatus"
         ${cityCondition}
         ${amenityCondition}
+        ${categoryCondition}
         ${availabilityCondition}`;
     const [ids, countRows] = await Promise.all([
       this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
@@ -148,6 +152,7 @@ export class PropertiesService {
         description: property.description,
         city: property.city,
         state: property.state,
+        category: property.category,
         amenities: property.amenities,
         bookingMode: property.bookingMode,
         coverImage: property.images[0]?.secureUrl ?? null,
@@ -229,6 +234,7 @@ export class PropertiesService {
         ownerProfileId,
         createdById: actor.id,
         title: input.title,
+        category: input.category,
         slug: slugify(input.title),
         description: input.description,
         address: input.address,
@@ -263,11 +269,6 @@ export class PropertiesService {
 
   async submit(actor: AuthenticatedActor, id: string) {
     const property = await this.getOwnedProperty(actor, id);
-    if (property.bookingMode === "OWNER_APPROVAL") {
-      throw new ConflictException(
-        "Owner-approval listings cannot be published until the payment authorization and refund policy is approved.",
-      );
-    }
     const owner = await this.prisma.ownerProfile.findUnique({
       where: { id: property.ownerProfileId },
     });

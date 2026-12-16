@@ -2,13 +2,19 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiFetch, formatINR } from "@/lib/api";
+import { BookingCountdown } from "@/components/booking-countdown";
+import { BookingPaymentAction } from "@/components/booking-payment-action";
 
 interface BookingDetails {
   id: string;
   reference: string;
   status: string;
+  mode: "INSTANT" | "OWNER_APPROVAL";
+  approvalDeadline: string | null;
+  paymentDeadline: string | null;
+  holdExpiresAt: string | null;
   checkIn: string;
   checkOut: string;
   guestCount: number;
@@ -41,13 +47,24 @@ export default function BookingDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const [booking, setBooking] = useState<BookingDetails | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    apiFetch<BookingDetails>(`/bookings/${id}`)
-      .then(setBooking)
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : "Booking details could not be loaded."),
-      );
+  const [paymentMessage, setPaymentMessage] = useState("");
+  const refresh = useCallback(async () => {
+    try {
+      setBooking(await apiFetch<BookingDetails>(`/bookings/${id}`));
+      setError("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Booking details could not be loaded.");
+    }
   }, [id]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refresh(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refresh]);
+  useEffect(() => {
+    if (!["PENDING_OWNER_APPROVAL", "PAYMENT_PENDING"].includes(booking?.status ?? "")) return;
+    const timer = window.setInterval(() => void refresh(), 10_000);
+    return () => window.clearInterval(timer);
+  }, [booking?.status, refresh]);
   return (
     <section className="page-wrap page-narrow">
       <Link className="text-link" href="/account/bookings">
@@ -120,6 +137,42 @@ export default function BookingDetailsPage() {
               <span>Payment amount</span>
               <strong>{formatINR(booking.totalMinor)}</strong>
             </div>
+            {booking.status === "PENDING_OWNER_APPROVAL" && (
+              <div className="owner-request-panel">
+                <strong>Awaiting owner approval</strong>
+                <p>
+                  The room is reserved while the owner reviews your request. No payment is due yet.
+                </p>
+                <BookingCountdown deadline={booking.approvalDeadline} />
+              </div>
+            )}
+            {booking.status === "PAYMENT_PENDING" && booking.mode === "OWNER_APPROVAL" && (
+              <div className="owner-request-panel">
+                <strong>Approved — payment is due</strong>
+                <p>Complete payment within 15 minutes to confirm your booking.</p>
+                <BookingCountdown deadline={booking.paymentDeadline} />
+                <BookingPaymentAction
+                  bookingId={booking.id}
+                  propertyTitle={booking.property.title}
+                  onStatus={setPaymentMessage}
+                />
+              </div>
+            )}
+            {booking.status === "REJECTED" && (
+              <p className="inline-note">
+                The owner declined the request. The inventory hold was released.
+              </p>
+            )}
+            {booking.status === "EXPIRED" && (
+              <p className="inline-note">
+                The request or payment window expired. The inventory hold was released.
+              </p>
+            )}
+            {paymentMessage && (
+              <p className="muted small" role="status">
+                {paymentMessage}
+              </p>
+            )}
           </div>
           <div className="section-heading">
             <div>

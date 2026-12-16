@@ -62,4 +62,32 @@ describe("booking notifications", () => {
     expect(confirmed?.text).toContain("₹1,250");
     expect(notificationEmail("UNKNOWN_EVENT", {})).toBeNull();
   });
+
+  it("tells guests when payment fails without implying the booking is confirmed", () => {
+    const failed = notificationEmail("PAYMENT_FAILED", {
+      reference: booking.reference,
+      propertyTitle: booking.propertyTitle,
+      checkIn: booking.checkIn,
+      checkOut: booking.checkOut,
+      totalMinor: booking.totalMinor,
+      currency: booking.currency,
+      recipientRole: "GUEST",
+    });
+
+    expect(failed?.subject).toContain("Payment not completed");
+    expect(failed?.text).toContain("not confirmed");
+    expect(failed?.text).toContain("retry");
+  });
+
+  it("reports refund progress without changing the booking outcome", () => {
+    const refund = notificationEmail("PAYMENT_REFUND_UPDATED", {
+      bookingReference: booking.reference,
+      propertyTitle: booking.propertyTitle,
+      amountMinor: "50000",
+      currency: "INR",
+      status: "PROCESSED",
+    });
+    expect(refund?.subject).toContain("Refund processed");
+    expect(refund?.text).toContain("Razorpay confirmed a refund of ₹500");
+  });
 });

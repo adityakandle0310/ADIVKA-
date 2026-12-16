@@ -32,7 +32,7 @@ export function notificationEmail(
     return null;
   const payload = rawPayload as Record<string, unknown>;
   const role = value(payload, "recipientRole");
-  const reference = value(payload, "reference");
+  const reference = value(payload, "reference") || value(payload, "bookingReference");
   const title = value(payload, "propertyTitle") || "your ADIVKA stay";
   const checkIn = value(payload, "checkIn");
   const checkOut = value(payload, "checkOut");
@@ -64,6 +64,59 @@ export function notificationEmail(
       return {
         subject: `Checkout expired · ${reference}`,
         text: `${bookingLine}\nThe temporary inventory hold expired before payment was confirmed. Check the current availability before starting a new booking.`,
+      };
+    case "PAYMENT_FAILED":
+      return {
+        subject: `Payment not completed · ${reference}`,
+        text: `${bookingLine}\nRazorpay did not confirm this payment. The booking is still awaiting payment and is not confirmed. You can retry while the temporary inventory hold is active.`,
+      };
+    case "PAYMENT_REFUND_UPDATED": {
+      const refundStatus = value(payload, "status");
+      const amount = formatMoney(value(payload, "amountMinor"), value(payload, "currency"));
+      if (refundStatus === "PROCESSED")
+        return {
+          subject: `Refund processed · ${reference}`,
+          text: `${bookingLine}\nRazorpay confirmed a refund of ${amount}. The booking record remains available in My stays.`,
+        };
+      if (refundStatus === "FAILED")
+        return {
+          subject: `Refund update · ${reference}`,
+          text: `${bookingLine}\nRazorpay could not process the refund of ${amount}. ADIVKA support is reviewing the payment status.`,
+        };
+      return {
+        subject: `Refund requested · ${reference}`,
+        text: `${bookingLine}\nA refund of ${amount} was submitted to Razorpay. We will update you when the provider confirms its final status.`,
+      };
+    }
+    case "OWNER_APPROVAL_REQUESTED":
+      return role === "OWNER"
+        ? {
+            subject: `Booking request · ${reference}`,
+            text: `${bookingLine}\nA guest is requesting this stay. Review and respond within two hours, by ${value(payload, "approvalDeadline")}. The room is temporarily reserved and no payment has been collected.`,
+          }
+        : {
+            subject: `Request sent to the host · ${reference}`,
+            text: `${bookingLine}\nYour request is awaiting the host's decision for up to two hours, until ${value(payload, "approvalDeadline")}. The room is temporarily reserved. You will only be asked to pay if the host approves; this is not a confirmed booking.`,
+          };
+    case "OWNER_APPROVAL_APPROVED":
+      return {
+        subject: `Your stay was approved · ${reference}`,
+        text: `${bookingLine}\nThe host approved your request. Complete payment by ${value(payload, "paymentDeadline")} (within 15 minutes) to confirm the booking. Amount due: ${total}.`,
+      };
+    case "OWNER_APPROVAL_REJECTED":
+      return {
+        subject: `Booking request declined · ${reference}`,
+        text: `${bookingLine}\nThe host declined your request. The temporary inventory reservation was released. No payment was collected.`,
+      };
+    case "OWNER_APPROVAL_EXPIRED":
+      return {
+        subject: `Booking request expired · ${reference}`,
+        text: `${bookingLine}\nThe host did not respond within two hours. The request expired and the temporary inventory reservation was released. No payment was collected.`,
+      };
+    case "PAYMENT_WINDOW_EXPIRED":
+      return {
+        subject: `Payment window expired · ${reference}`,
+        text: `${bookingLine}\nThe 15-minute payment window ended and the temporary inventory reservation was released. The booking was not confirmed. Check My stays for the current payment status before retrying.`,
       };
     default:
       return null;

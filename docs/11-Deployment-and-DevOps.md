@@ -349,9 +349,10 @@ Deployment must preserve the correctness of ADIVKA's critical business workflows
 
 - A frontend redirect or browser payment callback must never be treated as sufficient proof of payment.
 - Instant bookings may be confirmed only after trusted server-side payment verification and successful inventory validation.
-- Owner-approval bookings must remain `PENDING_OWNER_APPROVAL` until an authorized owner approves them within the configured deadline.
-- Inventory must be revalidated at the appropriate confirmation or approval stage.
-- Expired holds and failed inventory revalidation must be handled using explicit states and audit events.
+- Owner-approval bookings remain `PENDING_OWNER_APPROVAL` without a payment record/order while the two-hour inventory hold is active.
+- Approval must be an authorized transactional decision before the cutoff; it creates the payment record and extends the hold for 15 minutes. The Razorpay order is created server-side when the guest starts checkout.
+- Rejection or owner timeout releases inventory; payment timeout expires booking/payment and releases the hold exactly once.
+- Confirm only after server-side payment verification and inventory validation. Late provider events and failed inventory checks go to payment review.
 
 ### 9.2 Payment and webhook processing
 

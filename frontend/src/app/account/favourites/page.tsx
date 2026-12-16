@@ -14,6 +14,7 @@ interface Favourite {
     description: string;
     city: string;
     state: string;
+    category: string | null;
     amenities: string[];
     bookingMode: "INSTANT" | "OWNER_APPROVAL";
     images: Array<{ secureUrl: string }>;
@@ -40,6 +41,7 @@ export default function FavouritesPage() {
             description: property.description,
             city: property.city,
             state: property.state,
+            category: property.category,
             amenities: property.amenities,
             bookingMode: property.bookingMode,
             coverImage: property.images[0]?.secureUrl ?? null,

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { PropertySummary } from "@/lib/api";
 import { formatINR } from "@/lib/api";
+import { propertyCategoryLabel } from "@/lib/property-categories";
 
 export function PropertyCard({
   property,
@@ -33,7 +34,7 @@ export function PropertyCard({
       </Link>
       <div className="property-card-content">
         <div className="card-eyebrow">
-          {property.city} · {property.state}
+          {propertyCategoryLabel(property.category)} · {property.city} · {property.state}
         </div>
         <h3>
           <Link href={`/properties/${property.slug}${query ? `?${query}` : ""}`}>

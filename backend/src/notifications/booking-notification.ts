@@ -1,5 +1,14 @@
 export type BookingNotificationType =
-  "BOOKING_CREATED" | "BOOKING_CONFIRMED" | "BOOKING_CANCELLED" | "BOOKING_EXPIRED";
+  | "BOOKING_CREATED"
+  | "BOOKING_CONFIRMED"
+  | "BOOKING_CANCELLED"
+  | "BOOKING_EXPIRED"
+  | "PAYMENT_FAILED"
+  | "OWNER_APPROVAL_REQUESTED"
+  | "OWNER_APPROVAL_APPROVED"
+  | "OWNER_APPROVAL_REJECTED"
+  | "OWNER_APPROVAL_EXPIRED"
+  | "PAYMENT_WINDOW_EXPIRED";
 
 export function bookingNotificationRecipients(input: {
   bookingId: string;
@@ -12,6 +21,8 @@ export function bookingNotificationRecipients(input: {
   checkOut: string;
   totalMinor: string;
   currency: string;
+  approvalDeadline?: string;
+  paymentDeadline?: string;
 }) {
   const payload = {
     reference: input.reference,
@@ -20,6 +31,8 @@ export function bookingNotificationRecipients(input: {
     checkOut: input.checkOut,
     totalMinor: input.totalMinor,
     currency: input.currency,
+    ...(input.approvalDeadline ? { approvalDeadline: input.approvalDeadline } : {}),
+    ...(input.paymentDeadline ? { paymentDeadline: input.paymentDeadline } : {}),
   };
   return [
     {

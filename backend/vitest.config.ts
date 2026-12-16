@@ -6,5 +6,8 @@ export default defineConfig({
     include: ["src/**/*.{spec,test}.ts"],
     restoreMocks: true,
     clearMocks: true,
+    // Integration files share one seeded test database, so avoid cross-file
+    // serializable transactions contending while those guarded tests run.
+    fileParallelism: process.env.RUN_DB_INTEGRATION !== "true",
   },
 });

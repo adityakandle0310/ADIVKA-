@@ -66,15 +66,17 @@ These decisions supersede earlier draft assumptions:
 9. Only guests with eligible completed bookings may submit a property review.
 10. Financial adjustments must be auditable; administrators must not silently edit payment history.
 11. `INSTANT` bookings may be confirmed only after successful server-side payment verification and inventory validation.
-12. `OWNER_APPROVAL` bookings must remain `PENDING_OWNER_APPROVAL` until an authorized owner approves them within the configured deadline.
-13. Owner approval must trigger inventory revalidation before the booking is confirmed.
-14. Owner rejection, approval timeout, or failed inventory revalidation must produce an appropriate booking outcome and the configured payment-void or refund process.
-15. Booking, payment, refund, and inventory-hold statuses must be tracked separately.
-16. Duplicate, delayed, or out-of-order payment-provider events must not create duplicate bookings, captures, refunds, or financial records.
-17. Commission rate, calculation basis, and relevant calculation inputs must be snapshotted at booking time. Future commission changes must not rewrite historical bookings.
-18. Wishlist access must be restricted to the authorized guest.
-19. Coupons must be validated on the backend for validity, eligibility, usage limits, and applicable booking conditions.
-20. Owner and administrator actions involving financial or booking outcomes must be authorized and auditable.
+12. `OWNER_APPROVAL` bookings must remain `PENDING_OWNER_APPROVAL` for at most two hours while the requested inventory is held. No payment is collected before approval.
+13. The associated owner or an authorized administrator may approve or reject before the deadline. Approval requires an active hold, extends it for exactly 15 minutes, and creates the payment record.
+14. Owner rejection or two-hour timeout releases the hold. Failure to complete payment within 15 minutes expires the booking/payment and releases the hold exactly once.
+15. After owner approval, the guest must complete payment; the booking is confirmed only after server-side Razorpay verification of capture and inventory validation. Late or inconsistent provider events go to review, not confirmation.
+16. Booking, payment, refund, and inventory-hold statuses must be tracked separately.
+17. Duplicate, delayed, or out-of-order payment-provider events must not create duplicate bookings, captures, refunds, or financial records.
+18. Commission rate, calculation basis, and relevant calculation inputs must be snapshotted at booking time. Future commission changes must not rewrite historical bookings.
+19. Wishlist access must be restricted to the authorized guest.
+20. Coupons must be validated on the backend for validity, eligibility, usage limits, and applicable booking conditions.
+21. Owner and administrator actions involving financial or booking outcomes must be authorized and auditable.
+22. Property listings use only these approved categories: Hotel, Resort, Homestay, Guest House, Hostel, Apartment, and Villa.
 
 ## 5. Revenue and settlement
 
@@ -125,10 +127,10 @@ The first release is acceptable when:
 1. A guest can search, compare, and select an eligible property and room.
 2. The system presents a transparent server-calculated booking price before payment.
 3. A guest can complete a valid `INSTANT` booking end-to-end.
-4. A guest can complete the payment stage of an `OWNER_APPROVAL` booking and see its pending status.
+4. A guest can submit an `OWNER_APPROVAL` request without being charged and see its pending status.
 5. An authorized owner can approve or reject an eligible pending booking.
-6. Owner approval triggers inventory revalidation before confirmation.
-7. Expired, rejected, or unsuccessful approval workflows resolve their payment and inventory states safely.
+6. Owner approval triggers inventory revalidation before payment is collected.
+7. After approval, payment verification completes the booking; rejected or expired requests release held inventory without a refund.
 8. An owner can manage authorized properties, rooms, rates, inventory, and reservations.
 9. An administrator can oversee owner verification, property listings, bookings, financial exceptions, and support operations.
 10. Payment, refund, commission, and payout records are independently traceable.

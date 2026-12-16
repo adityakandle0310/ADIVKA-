@@ -4,11 +4,15 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useIdentity } from "@/lib/identity";
+import { BookingCountdown } from "@/components/booking-countdown";
 
 interface BookingRow {
   id: string;
   reference: string;
   status: string;
+  mode: "INSTANT" | "OWNER_APPROVAL";
+  approvalDeadline: string | null;
+  paymentDeadline: string | null;
   checkIn: string;
   checkOut: string;
   guestCount: number;
@@ -45,22 +49,26 @@ export function BookingList() {
   }
   useEffect(() => {
     let active = true;
-    apiFetch<BookingRow[]>("/bookings/mine")
-      .then((data) => {
-        if (active) {
-          setRows(data);
-          setError("");
-          setLoading(false);
-        }
-      })
-      .catch((reason: unknown) => {
-        if (active) {
-          setError(reason instanceof Error ? reason.message : "Bookings could not be loaded.");
-          setLoading(false);
-        }
-      });
+    const loadRows = () =>
+      apiFetch<BookingRow[]>("/bookings/mine")
+        .then((data) => {
+          if (active) {
+            setRows(data);
+            setError("");
+            setLoading(false);
+          }
+        })
+        .catch((reason: unknown) => {
+          if (active) {
+            setError(reason instanceof Error ? reason.message : "Bookings could not be loaded.");
+            setLoading(false);
+          }
+        });
+    void loadRows();
+    const timer = window.setInterval(() => void loadRows(), 10_000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [identity?.id]);
   async function cancel(id: string) {
@@ -120,18 +128,43 @@ export function BookingList() {
                   <Link href={`/account/bookings/${row.id}`}>{row.property.title}</Link>
                 </h3>
                 <p>
-                  {row.property.city} · {formatBookingDate(row.checkIn)} to {formatBookingDate(row.checkOut)} · {row.guestCount} guests ·{" "}
-                  {row.roomCount} room{row.roomCount === 1 ? "" : "s"}
+                  {row.property.city} · {formatBookingDate(row.checkIn)} to{" "}
+                  {formatBookingDate(row.checkOut)} · {row.guestCount} guests · {row.roomCount} room
+                  {row.roomCount === 1 ? "" : "s"}
                 </p>
                 <p>
                   Reference {row.reference} · Payment{" "}
                   {row.paymentStatus?.toLowerCase().replaceAll("_", " ") ?? "not started"}
                 </p>
+                {row.status === "PENDING_OWNER_APPROVAL" && (
+                  <p className="owner-deadline-line">
+                    Awaiting owner response · <BookingCountdown deadline={row.approvalDeadline} />
+                  </p>
+                )}
+                {row.status === "PAYMENT_PENDING" && row.mode === "OWNER_APPROVAL" && (
+                  <p className="owner-deadline-line">
+                    Approved · payment due <BookingCountdown deadline={row.paymentDeadline} />
+                  </p>
+                )}
+                {row.status === "REJECTED" && (
+                  <p>The owner declined this request; its hold was released.</p>
+                )}
+                {row.status === "EXPIRED" && (
+                  <p>The request expired and its inventory hold was released.</p>
+                )}
               </div>
               <div style={{ textAlign: "right", minWidth: 125 }}>
                 <strong>{formatINR(row.totalMinor)}</strong>
                 {row.status === "PAYMENT_PENDING" && (
                   <div style={{ marginTop: 10 }}>
+                    {row.mode === "OWNER_APPROVAL" && (
+                      <Link
+                        className="button button-primary button-small"
+                        href={`/account/bookings/${row.id}`}
+                      >
+                        Review and pay
+                      </Link>
+                    )}
                     <button
                       className="button button-outline button-small"
                       onClick={() => void cancel(row.id)}

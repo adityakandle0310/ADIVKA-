@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, formatINR } from "@/lib/api";
 import { useIdentity } from "@/lib/identity";
 
 interface PendingProperty {
@@ -49,6 +49,58 @@ interface CommissionRule {
   isActive: boolean;
   _count: { snapshots: number };
 }
+interface AdminPaymentReview {
+  id: string;
+  provider: string;
+  providerOrderId: string | null;
+  providerPaymentId: string | null;
+  amountMinor: string;
+  currency: string;
+  status: string;
+  capturedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  booking: {
+    id: string;
+    reference: string;
+    status: string;
+    checkIn: string;
+    checkOut: string;
+    totalMinor: string;
+    currency: string;
+    guest: { id: string; displayName: string | null };
+    property: { title: string };
+  };
+}
+interface AdminRefund {
+  id: string;
+  providerRefundId: string | null;
+  amountMinor: string;
+  currency: string;
+  status: string;
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+interface AdminPaymentDetail extends AdminPaymentReview {
+  booking: AdminPaymentReview["booking"] & {
+    hold: { status: string; expiresAt: string } | null;
+    statusHistory: Array<{
+      fromStatus: string;
+      toStatus: string;
+      reason: string | null;
+      createdAt: string;
+    }>;
+  };
+  refunds: AdminRefund[];
+  auditHistory: Array<{
+    id: string;
+    action: string;
+    actorId: string | null;
+    metadata: unknown;
+    createdAt: string;
+  }>;
+}
 
 export default function AdminPage() {
   const { identity } = useIdentity();
@@ -57,11 +109,35 @@ export default function AdminPage() {
   const [tickets, setTickets] = useState<AdminTicket[]>([]);
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
   const [commissionRules, setCommissionRules] = useState<CommissionRule[]>([]);
+  const [paymentReviews, setPaymentReviews] = useState<AdminPaymentReview[]>([]);
+  const [paymentReviewPage, setPaymentReviewPage] = useState(1);
+  const [paymentReviewTotalPages, setPaymentReviewTotalPages] = useState(1);
+  const [paymentSearch, setPaymentSearch] = useState("");
+  const [paymentSearchInput, setPaymentSearchInput] = useState("");
+  const [paymentDetail, setPaymentDetail] = useState<AdminPaymentDetail | null>(null);
+  const [paymentReviewReason, setPaymentReviewReason] = useState("");
+  const [refundAmount, setRefundAmount] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [paymentActionId, setPaymentActionId] = useState("");
+  const refundRequestKey = useRef<string | null>(null);
   const commissionRequestKey = useRef<string | null>(null);
   const [commissionSaving, setCommissionSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
+
+  async function loadPaymentReviews(page: number, search: string) {
+    const params = new URLSearchParams({ page: String(page), pageSize: "10" });
+    if (search.trim()) params.set("search", search.trim());
+    const result = await apiFetch<{
+      items: AdminPaymentReview[];
+      page: number;
+      totalPages: number;
+    }>(`/admin/payments/review?${params.toString()}`);
+    setPaymentReviews(result.items);
+    setPaymentReviewPage(result.page);
+    setPaymentReviewTotalPages(Math.max(1, result.totalPages));
+  }
 
   async function refresh() {
     if (!identity) return;
@@ -72,6 +148,7 @@ export default function AdminPage() {
       tasks.push(apiFetch<PendingProperty[]>("/admin/properties/pending").then(setProperties));
       tasks.push(apiFetch<PendingOwner[]>("/admin/owners/pending").then(setOwners));
       tasks.push(apiFetch<CommissionRule[]>("/admin/commissions/rules").then(setCommissionRules));
+      tasks.push(loadPaymentReviews(paymentReviewPage, paymentSearch));
     }
     if (identity.role === "ADMIN" || identity.role === "SUPPORT")
       tasks.push(apiFetch<AdminTicket[]>("/admin/support/tickets").then(setTickets));
@@ -101,6 +178,16 @@ export default function AdminPage() {
       tasks.push(
         apiFetch<CommissionRule[]>("/admin/commissions/rules").then((rows) => {
           if (active) setCommissionRules(rows);
+        }),
+      );
+      tasks.push(
+        apiFetch<{ items: AdminPaymentReview[]; page: number; totalPages: number }>(
+          "/admin/payments/review?page=1&pageSize=10",
+        ).then((result) => {
+          if (!active) return;
+          setPaymentReviews(result.items);
+          setPaymentReviewPage(result.page);
+          setPaymentReviewTotalPages(Math.max(1, result.totalPages));
         }),
       );
     }
@@ -271,6 +358,146 @@ export default function AdminPage() {
       );
     }
   }
+  async function inspectPayment(paymentId: string) {
+    setError("");
+    try {
+      setPaymentDetail(await apiFetch<AdminPaymentDetail>(`/admin/payments/${paymentId}`));
+      setPaymentReviewReason("");
+      setRefundAmount("");
+      setRefundReason("");
+      refundRequestKey.current = null;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Payment details could not be loaded.");
+    }
+  }
+  async function reconcilePaymentReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!paymentDetail) return;
+    const reason = paymentReviewReason.trim();
+    if (reason.length < 5) {
+      setError("Add a review reason of at least five characters.");
+      return;
+    }
+    setPaymentActionId(paymentDetail.id);
+    setError("");
+    try {
+      const result = await apiFetch<{
+        decision: string;
+        bookingStatus: string;
+        paymentStatus: string;
+      }>(`/admin/payments/${paymentDetail.id}/review`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      });
+      setNotice(`Provider check completed: ${result.decision.replaceAll("_", " ")}.`);
+      setPaymentReviewReason("");
+      await inspectPayment(paymentDetail.id);
+      await loadPaymentReviews(paymentReviewPage, paymentSearch);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Payment review failed.");
+    } finally {
+      setPaymentActionId("");
+    }
+  }
+  async function initiateRefund(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!paymentDetail) return;
+    const reason = refundReason.trim();
+    if (reason.length < 5) {
+      setError("Add a refund reason of at least five characters.");
+      return;
+    }
+    let amountMinor: number | undefined;
+    if (refundAmount.trim()) {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(refundAmount.trim())) {
+        setError("Enter a positive refund amount with up to two decimal places.");
+        return;
+      }
+      const amount = Number(refundAmount);
+      amountMinor = Math.round(amount * 100);
+      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+        setError("Enter a valid positive refund amount.");
+        return;
+      }
+    }
+    setPaymentActionId(paymentDetail.id);
+    setError("");
+    const key = refundRequestKey.current ?? (refundRequestKey.current = crypto.randomUUID());
+    try {
+      const result = await apiFetch<{ status?: string; reconciliation?: string }>(
+        `/admin/payments/${paymentDetail.id}/refunds`,
+        {
+          method: "POST",
+          headers: { "Idempotency-Key": key },
+          body: JSON.stringify({ ...(amountMinor === undefined ? {} : { amountMinor }), reason }),
+        },
+      );
+      refundRequestKey.current = null;
+      setRefundAmount("");
+      setRefundReason("");
+      setNotice(
+        result.status === "PROCESSED"
+          ? "Razorpay confirmed the refund."
+          : "Refund submitted. Check its status after Razorpay updates it.",
+      );
+      await inspectPayment(paymentDetail.id);
+      await loadPaymentReviews(paymentReviewPage, paymentSearch);
+    } catch (actionError) {
+      setError(
+        actionError instanceof Error
+          ? actionError.message
+          : "Refund status is uncertain. Retry using the same idempotency key.",
+      );
+    } finally {
+      setPaymentActionId("");
+    }
+  }
+  async function reconcileRefund(refundId: string) {
+    if (!paymentDetail) return;
+    setPaymentActionId(refundId);
+    setError("");
+    try {
+      const result = await apiFetch<{ status?: string; reconciliation?: string }>(
+        `/admin/refunds/${refundId}/reconcile`,
+        { method: "POST" },
+      );
+      setNotice(
+        result.reconciliation === "provider_record_not_found"
+          ? "Razorpay has no matching refund record yet; the amount remains reserved."
+          : `Refund status checked${result.status ? `: ${result.status.toLowerCase()}` : ""}.`,
+      );
+      await inspectPayment(paymentDetail.id);
+    } catch (actionError) {
+      setError(
+        actionError instanceof Error ? actionError.message : "Refund could not be reconciled.",
+      );
+    } finally {
+      setPaymentActionId("");
+    }
+  }
+  async function searchPaymentReviews(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPaymentSearch(paymentSearchInput.trim());
+    try {
+      await loadPaymentReviews(1, paymentSearchInput.trim());
+      setError("");
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Payment review queue could not be loaded.",
+      );
+    }
+  }
+
+  async function changePaymentReviewPage(page: number) {
+    try {
+      await loadPaymentReviews(page, paymentSearch);
+      setError("");
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Payment review queue could not be loaded.",
+      );
+    }
+  }
 
   if (!identity || !["ADMIN", "SUPPORT"].includes(identity.role))
     return (
@@ -311,6 +538,262 @@ export default function AdminPage() {
       {loading && <p className="muted small">Refreshing operations…</p>}
       {identity.role === "ADMIN" && (
         <>
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">Payments</span>
+              <h2>Payment review</h2>
+            </div>
+            <span className="result-count">{paymentReviews.length} on this page</span>
+          </div>
+          <form className="form-actions" onSubmit={(event) => void searchPaymentReviews(event)}>
+            <label className="form-field" style={{ flex: "1 1 260px" }}>
+              <span>Find booking or property</span>
+              <input
+                value={paymentSearchInput}
+                onChange={(event) => setPaymentSearchInput(event.target.value)}
+                maxLength={120}
+                placeholder="Booking reference, guest or property"
+              />
+            </label>
+            <button className="button button-outline button-small" type="submit">
+              Search reviews
+            </button>
+          </form>
+          {paymentReviews.length ? (
+            <div className="list-stack">
+              {paymentReviews.map((payment) => (
+                <article className="list-row" key={payment.id}>
+                  <div style={{ flex: 1 }}>
+                    <span className="status-pill pending">
+                      {payment.status.toLowerCase().replaceAll("_", " ")}
+                    </span>
+                    <h3 style={{ marginTop: 7 }}>{payment.booking.property.title}</h3>
+                    <p>
+                      {payment.booking.reference} · {payment.booking.guest.displayName || "Guest"} ·{" "}
+                      {formatINR(payment.amountMinor)}
+                    </p>
+                    <p className="muted small">
+                      Provider payment {payment.providerPaymentId || "not linked"} · updated{" "}
+                      {new Date(payment.updatedAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <button
+                    className="button button-outline button-small"
+                    onClick={() => void inspectPayment(payment.id)}
+                    type="button"
+                  >
+                    Investigate
+                  </button>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state">
+              <p>No bookings are awaiting payment review.</p>
+            </div>
+          )}
+          <div className="form-actions" style={{ justifyContent: "space-between", marginTop: 12 }}>
+            <span className="muted small">
+              Page {paymentReviewPage} of {paymentReviewTotalPages}
+            </span>
+            <div className="form-actions">
+              <button
+                className="button button-outline button-small"
+                disabled={paymentReviewPage <= 1}
+                onClick={() => void changePaymentReviewPage(paymentReviewPage - 1)}
+                type="button"
+              >
+                Previous
+              </button>
+              <button
+                className="button button-outline button-small"
+                disabled={paymentReviewPage >= paymentReviewTotalPages}
+                onClick={() => void changePaymentReviewPage(paymentReviewPage + 1)}
+                type="button"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+          {paymentDetail && (
+            <article className="form-card" style={{ marginTop: 18 }}>
+              <div className="form-actions" style={{ justifyContent: "space-between" }}>
+                <div>
+                  <span className="eyebrow">Payment investigation</span>
+                  <h3>{paymentDetail.booking.property.title}</h3>
+                  <p>
+                    Booking {paymentDetail.booking.reference} · {paymentDetail.booking.status} ·{" "}
+                    {paymentDetail.booking.checkIn.slice(0, 10)} to{" "}
+                    {paymentDetail.booking.checkOut.slice(0, 10)}
+                  </p>
+                </div>
+                <button
+                  className="button button-outline button-small"
+                  onClick={() => setPaymentDetail(null)}
+                  type="button"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="list-row">
+                <div>
+                  <strong>
+                    {paymentDetail.status} · {formatINR(paymentDetail.amountMinor)}
+                  </strong>
+                  <p>
+                    {paymentDetail.currency} · {paymentDetail.provider} · order{" "}
+                    {paymentDetail.providerOrderId || "—"}
+                  </p>
+                  <p>Provider payment: {paymentDetail.providerPaymentId || "—"}</p>
+                  <p>
+                    Inventory hold: {paymentDetail.booking.hold?.status || "missing"}
+                    {paymentDetail.booking.hold
+                      ? ` · expires ${new Date(paymentDetail.booking.hold.expiresAt).toLocaleString()}`
+                      : ""}
+                  </p>
+                  <p>
+                    Captured:{" "}
+                    {paymentDetail.capturedAt
+                      ? new Date(paymentDetail.capturedAt).toLocaleString()
+                      : "not recorded"}
+                  </p>
+                </div>
+              </div>
+              {paymentDetail.booking.status === "PAYMENT_REVIEW_REQUIRED" && (
+                <form onSubmit={(event) => void reconcilePaymentReview(event)}>
+                  <div className="form-field">
+                    <label htmlFor="payment-review-reason">Review reason</label>
+                    <textarea
+                      id="payment-review-reason"
+                      minLength={5}
+                      maxLength={1000}
+                      required
+                      value={paymentReviewReason}
+                      onChange={(event) => setPaymentReviewReason(event.target.value)}
+                    />
+                  </div>
+                  <div className="form-actions">
+                    <button
+                      className="button button-primary button-small"
+                      disabled={paymentActionId === paymentDetail.id}
+                      type="submit"
+                    >
+                      {paymentActionId === paymentDetail.id
+                        ? "Checking provider…"
+                        : "Recheck provider and inventory"}
+                    </button>
+                  </div>
+                  <p className="inline-note">
+                    This action cannot override inventory or the payment deadline. The booking is
+                    confirmed only if the verified capture and original active hold still pass the
+                    existing checks.
+                  </p>
+                </form>
+              )}
+              {["CAPTURED", "REFUND_PENDING", "PARTIALLY_REFUNDED", "REVIEW_REQUIRED"].includes(
+                paymentDetail.status,
+              ) && (
+                <form onSubmit={(event) => void initiateRefund(event)}>
+                  <div className="section-heading">
+                    <div>
+                      <span className="eyebrow">Razorpay</span>
+                      <h3>Issue a full or partial refund</h3>
+                    </div>
+                  </div>
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label htmlFor="refund-amount">
+                        Amount in INR (blank means remaining balance)
+                      </label>
+                      <input
+                        id="refund-amount"
+                        inputMode="decimal"
+                        value={refundAmount}
+                        onChange={(event) => setRefundAmount(event.target.value)}
+                        placeholder="Full remaining balance"
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="refund-reason">Reason</label>
+                      <textarea
+                        id="refund-reason"
+                        minLength={5}
+                        maxLength={1000}
+                        required
+                        value={refundReason}
+                        onChange={(event) => setRefundReason(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="form-actions">
+                    <button
+                      className="button button-primary button-small"
+                      disabled={paymentActionId === paymentDetail.id}
+                      type="submit"
+                    >
+                      {paymentActionId === paymentDetail.id ? "Submitting…" : "Submit refund"}
+                    </button>
+                  </div>
+                </form>
+              )}
+              <div className="section-heading">
+                <div>
+                  <span className="eyebrow">Provider status</span>
+                  <h3>Refund history</h3>
+                </div>
+              </div>
+              {paymentDetail.refunds.length ? (
+                <div className="list-stack">
+                  {paymentDetail.refunds.map((refund) => (
+                    <div className="list-row" key={refund.id}>
+                      <div style={{ flex: 1 }}>
+                        <strong>
+                          {refund.status} · {formatINR(refund.amountMinor)}
+                        </strong>
+                        <p>
+                          Razorpay refund {refund.providerRefundId || "awaiting provider reference"}
+                        </p>
+                        <p>
+                          {refund.reason || "No reason recorded"} ·{" "}
+                          {new Date(refund.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                      {["REQUESTED", "PENDING_REVIEW", "SUBMITTED"].includes(refund.status) && (
+                        <button
+                          className="button button-outline button-small"
+                          disabled={paymentActionId === refund.id}
+                          onClick={() => void reconcileRefund(refund.id)}
+                          type="button"
+                        >
+                          {paymentActionId === refund.id ? "Checking…" : "Reconcile status"}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="inline-note">No refunds have been recorded for this payment.</p>
+              )}
+              <details style={{ marginTop: 18 }}>
+                <summary>Booking and audit history</summary>
+                <div className="list-stack" style={{ marginTop: 10 }}>
+                  {paymentDetail.booking.statusHistory.map((entry, index) => (
+                    <p className="muted small" key={`${entry.createdAt}-${index}`}>
+                      {new Date(entry.createdAt).toLocaleString()} · {entry.fromStatus} →{" "}
+                      {entry.toStatus} · {entry.reason || "No reason recorded"}
+                    </p>
+                  ))}
+                  {paymentDetail.auditHistory.map((entry) => (
+                    <p className="muted small" key={entry.id}>
+                      {new Date(entry.createdAt).toLocaleString()} · {entry.action} · actor{" "}
+                      {entry.actorId || "system"}
+                    </p>
+                  ))}
+                </div>
+              </details>
+            </article>
+          )}
+
           <div className="section-heading">
             <div>
               <span className="eyebrow">Owner verification</span>

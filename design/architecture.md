@@ -79,26 +79,28 @@ The following sequence applies to both booking modes unless a step is explicitly
 
 1. Guest selects a property, room type, stay dates and guest count, then submits a booking request.
 2. API authenticates the guest, validates dates and guest limits, calculates the authoritative price, checks the property's booking mode and verifies availability using PostgreSQL.
-3. API creates an expiring inventory hold in a database transaction. The hold prevents competing requests from consuming the same inventory during the configured payment/approval workflow.
-4. API creates a Razorpay order server-side and stores the order reference, amount and currency. The browser must never decide the payable amount.
-5. Guest completes payment using Razorpay's secure checkout flow.
+3. For instant mode, API creates an expiring inventory hold in a database transaction. For owner approval, it atomically reserves the requested inventory for exactly two hours.
+4. For instant mode, API creates a Razorpay order server-side and stores the order reference, amount and currency. For owner approval, the order is created only after owner approval when the guest starts payment; approval creates the payment record and opens a 15-minute payment window.
+5. Guest completes payment using Razorpay's secure checkout flow when an order exists.
 6. API verifies payment using a valid Razorpay signature and/or verified webhook event. Webhook processing is idempotent. A browser redirect or client-side success callback is never proof of payment.
-7. After verified payment, the booking follows the property's configured confirmation mode:
-   - **Instant confirmation:** API revalidates inventory and the applicable booking conditions in a PostgreSQL transaction. If all conditions pass, booking becomes `CONFIRMED`.
-   - **Owner approval:** booking becomes `PENDING_OWNER_APPROVAL` and remains in that state until an authorized owner approves or rejects it within the configured deadline. Payment verification alone must not confirm the booking.
-8. When the owner approves, API revalidates inventory and booking conditions transactionally. If they still pass, booking becomes `CONFIRMED`. If they fail, the booking enters the defined inventory-conflict/compensation path.
-9. If the owner rejects, the approval deadline expires, or inventory can no longer be confirmed, the booking enters the appropriate terminal or exception state and the configured refund/void/reconciliation workflow is initiated.
+7. Confirmation mode determines the workflow:
+   - **Instant confirmation:** API creates the payment order, verifies payment server-side, then revalidates inventory and booking conditions transactionally before setting `CONFIRMED`.
+   - **Owner approval:** booking enters `PENDING_OWNER_APPROVAL` without a payment record or payment order. The property owner or an administrator must decide within two hours while inventory remains held.
+8. Approval transactionally extends the active hold to the 15-minute payment deadline, creates a payment record, and notifies the guest. A verified captured payment and valid inventory counters are required before `CONFIRMED`.
+9. Rejection or the two-hour timeout releases the hold. If payment is not completed within 15 minutes, the booking/payment expire and inventory is released exactly once. Late provider authorization/capture routes to review.
 10. Worker sends booking and payment notifications and schedules reminders. Notification failure does not undo a valid booking.
 11. Expiry and reconciliation jobs release eligible expired holds and identify payment/booking mismatches.
 
-**Payment authorization/capture decision:** The exact Razorpay authorization, capture, void and refund sequence for owner-approval bookings must be validated against Razorpay's supported product capabilities, account configuration and applicable Indian legal/payment requirements before production. Do not assume that an authorization can remain valid for the entire owner-approval period. The implementation must document the approved provider flow and its deadlines before enabling owner-approval payments in production.
+**User-confirmed workflow (2026-12-16):** Owner approval precedes payment; inventory is held for exactly two hours, followed by a 15-minute guest payment window. PostgreSQL state is authoritative. BullMQ runs an idempotent expiry scan, and stale jobs recheck current booking/hold state before release.
 
 Never trust a client-side payment-success callback as proof of payment. Do not store card number or CVV.
 
 ### Owner approval deadline
 
-- The approval deadline is configurable according to the approved business policy.
-- Store the deadline as a timestamp and process expiry through a delayed/retryable BullMQ job.
+- The owner approval deadline is exactly two hours from request creation.
+- Approval starts an exact 15-minute payment deadline.
+- Store both deadlines and hold expiry as timestamps; the recurring BullMQ worker scans and processes due holds transactionally.
+- Backend actions reject decisions at or after the approval deadline and reject checkout/payment verification at or after the payment deadline.
 - The API must recheck the current booking state and deadline in PostgreSQL before acting; a delayed job must not overwrite a booking that the owner already approved or rejected.
 - Every approval, rejection, timeout and compensation action must create an audit event.
 - Duplicate requests and retried jobs must be idempotent.
@@ -174,21 +176,17 @@ Inventory design must select either room-type quantity per night or individually
 
 ```mermaid
 stateDiagram-v2
-  [*] --> AWAITING_PAYMENT: inventory held and order created
-  AWAITING_PAYMENT --> CONFIRMED: instant mode + verified payment + inventory revalidated
-  AWAITING_PAYMENT --> PENDING_OWNER_APPROVAL: owner-approval mode + verified payment
-  AWAITING_PAYMENT --> PAYMENT_FAILED: payment failed
-  AWAITING_PAYMENT --> EXPIRED: payment/hold deadline expires
-  PENDING_OWNER_APPROVAL --> CONFIRMED: owner approves + inventory revalidated
+  [*] --> PAYMENT_PENDING: instant mode + hold/payment record
+  [*] --> PENDING_OWNER_APPROVAL: owner-approval request; no payment collected
+  PAYMENT_PENDING --> CONFIRMED: verified captured payment + inventory revalidated
+  PAYMENT_PENDING --> EXPIRED: payment/hold deadline expires
+  PAYMENT_PENDING --> PAYMENT_REVIEW_REQUIRED: late capture/authorization or inconsistency
+  PENDING_OWNER_APPROVAL --> PAYMENT_PENDING: owner approves; hold extended 15 minutes
   PENDING_OWNER_APPROVAL --> REJECTED: owner rejects
-  PENDING_OWNER_APPROVAL --> APPROVAL_EXPIRED: approval deadline expires
-  PENDING_OWNER_APPROVAL --> INVENTORY_CONFLICT: inventory revalidation fails
-  REJECTED --> REFUND_PENDING: refund/void required
-  APPROVAL_EXPIRED --> REFUND_PENDING: refund/void required
-  INVENTORY_CONFLICT --> REFUND_PENDING: refund/void required
+  PENDING_OWNER_APPROVAL --> EXPIRED: two-hour deadline expires
   CONFIRMED --> CANCELLED: eligible cancellation
   CONFIRMED --> COMPLETED: stay ends
-  PAYMENT_FAILED --> [*]
+  PAYMENT_REVIEW_REQUIRED --> [*]
   EXPIRED --> [*]
   CANCELLED --> [*]
   COMPLETED --> [*]
@@ -198,9 +196,10 @@ State names may be refined during implementation, but the following business inv
 
 - A booking is never confirmed based only on a browser redirect or frontend callback.
 - Instant mode confirms only after server-side payment verification and inventory validation.
-- Owner-approval mode remains `PENDING_OWNER_APPROVAL` until an authorized owner approves it within the configured deadline.
-- Owner approval must revalidate inventory before confirmation.
-- Rejection, timeout and failed inventory revalidation must trigger the configured refund/void/reconciliation path.
+- Owner-approval mode remains `PENDING_OWNER_APPROVAL` until the property's owner or an administrator decides within two hours; inventory is held during that time.
+- Approval requires an active hold and extends it for exactly 15 minutes; payment is collected only after approval.
+- Rejection, approval timeout, and payment timeout release inventory exactly once.
+- Payment failure after approval leaves the booking unconfirmed and follows payment expiry/reconciliation rules.
 - Invalid transitions are rejected server-side and recorded where required.
 - Every transition that affects booking, payment, inventory or money is auditable and idempotent.
 
@@ -210,8 +209,8 @@ Payment states are independent from booking states. Suggested states include `CR
 
 - Gateway events are signature-verified, deduplicated and reconciled.
 - A payment success does not automatically imply booking confirmation; the booking mode and inventory checks still apply.
-- A payment arriving after hold expiry or after owner rejection/timeout enters a defined reconciliation/compensation path.
-- The production state transitions must match the Razorpay integration and the approved authorization/capture policy.
+- An unexpected payment arriving after owner rejection/timeout enters a defined reconciliation/compensation path; these states should not ordinarily have a payment because collection follows approval.
+- The production state transitions must match the configured Razorpay integration and verified payment outcomes.
 
 ### Refund
 
@@ -320,7 +319,6 @@ The exact workspace layout may be adjusted to match the repository, but it must 
 - [x] Technical stack is governed by `design/technology.md`; this architecture follows it.
 - [x] Booking supports both instant confirmation and owner approval according to the property's configured mode.
 - [ ] Decide room inventory model: room-type quantity per night or individually identified units.
-- [ ] Finalize owner approval deadline and the Razorpay authorization/capture/void/refund strategy after provider validation.
 - [ ] Define cancellation, refund, commission calculation, taxes and owner payout workflows.
 - [ ] Finalize commission rate, calculation basis, effective-date/versioning and tax treatment.
 - [ ] Select managed authentication/session provider and transactional email provider.
@@ -331,11 +329,11 @@ The exact workspace layout may be adjusted to match the repository, but it must 
 ## 11. Booking, payment and operational invariants
 
 - The API rechecks availability against PostgreSQL when creating and confirming a booking; UI and Redis cache are never authoritative.
-- Create a temporary inventory hold. Payment and owner-approval holds use explicitly configured deadlines and expiry behavior.
+- Create a temporary inventory hold. Owner-approval holds last two hours before the decision and 15 minutes after approval.
 - Use PostgreSQL transactions and row locks or suitable constraints to prevent overlapping inventory claims and negative inventory.
 - Booking, payment and refund have separate state machines.
 - Instant booking confirmation requires verified payment and inventory validation.
-- Owner-approval booking remains pending until authorized owner approval; approval revalidates inventory.
+- Owner-approval booking remains pending until owner/admin decision; conditional inventory counters and active holds are checked before approval and payment confirmation.
 - Rejection, timeout, inventory loss and late payment must follow explicit compensation/reconciliation paths.
 - Create payment orders server-side; verify signed Razorpay webhooks; persist gateway references/events and process idempotently. A repeated webhook must not double-confirm or double-refund.
 - A payment success arriving after hold expiry must enter a defined reconciliation/compensation path, not silently confirm unavailable inventory.

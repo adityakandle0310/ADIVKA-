@@ -1,11 +1,24 @@
 import { z } from "zod";
 
+export const PROPERTY_CATEGORIES = [
+  "HOTEL",
+  "RESORT",
+  "HOMESTAY",
+  "GUEST_HOUSE",
+  "HOSTEL",
+  "APARTMENT",
+  "VILLA",
+] as const;
+
+export const propertyCategorySchema = z.enum(PROPERTY_CATEGORIES);
+
 export const propertyCreateSchema = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().min(20).max(5_000),
   address: z.string().trim().min(5).max(300),
   city: z.string().trim().min(2).max(100),
   state: z.string().trim().min(2).max(100),
+  category: propertyCategorySchema,
   postalCode: z.string().trim().max(20).optional(),
   timezone: z.string().trim().min(3).max(80).default("Asia/Kolkata"),
   latitude: z.number().min(-90).max(90).optional(),
@@ -119,6 +132,7 @@ export const propertySearchSchema = z
         z.array(z.string().trim().min(1).max(50)).max(20),
       )
       .default([]),
+    category: propertyCategorySchema.optional(),
     sort: z.enum(["recommended", "price_low", "price_high"]).default("recommended"),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(40).default(12),

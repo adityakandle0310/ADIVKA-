@@ -1,6 +1,6 @@
 # ADIVKA — REST API Specification
 
-**Document status:** Requirements baseline v1.0 (business decisions confirmed 2026-12-01)  
+**Document status:** Updated implementation contract (business rules confirmed 2026-12-16)
 **API style:** REST
 **Base path:** `/api/v1`
 **Implementation:** NestJS + TypeScript
@@ -150,7 +150,7 @@ The property search endpoint should support:
 - `sort`
 - Selected property filters, such as amenities and property type.
 
-The current implementation supports city, dates, guest/room counts, availability, price bounds, amenities, sorting, and pagination. `propertyType` is not yet accepted because the approved requirements do not define a supported category vocabulary; add the filter only after that vocabulary is approved.
+The current implementation supports city, dates, guest/room counts, availability, price bounds, amenities, category, sorting, and pagination. The `category` filter accepts exactly `HOTEL`, `RESORT`, `HOMESTAY`, `GUEST_HOUSE`, `HOSTEL`, `APARTMENT`, or `VILLA`. Owner property creation requires one of these categories. Existing records may remain null until edited; a category-filtered search omits them.
 
 ### Date and timezone rules
 
@@ -175,12 +175,18 @@ Only published and approved properties should appear in public search results.
 | GET | `/bookings` | Retrieve the authenticated guest's bookings |
 | GET | `/bookings/:bookingId` | Retrieve an authorized booking |
 | POST | `/bookings/:bookingId/cancel` | Request cancellation |
-| POST | `/bookings/:bookingId/owner-approval` | Owner approves or rejects a pending booking |
-| POST | `/payments/orders` | Create a payment-provider order server-side |
-| GET | `/payments/:paymentId` | Retrieve authorized payment details |
-| POST | `/payments/verify` | Initiate server-side payment verification |
+| GET | `/bookings/owner` | List bookings for properties owned by the authenticated owner |
+| POST | `/bookings/:id/approve` | Approve a pending owner-approval booking before its deadline |
+| POST | `/bookings/:id/reject` | Reject a pending owner-approval booking before its deadline |
+| POST | `/payments/bookings/:bookingId/order` | Create a Razorpay Test Mode order for an eligible booking |
+| POST | `/payments/verify` | Verify checkout signature, provider payment and inventory server-side |
+| POST | `/payments/bookings/:bookingId/reconcile` | Reconcile a guest's provider payment attempt |
 | POST | `/webhooks/razorpay` | Receive signed Razorpay events |
-| GET | `/refunds/:refundId` | Retrieve an authorized refund status |
+| GET | `/admin/payments/review` | Paginated admin queue for `PAYMENT_REVIEW_REQUIRED` bookings; optional payment-status and text filters |
+| GET | `/admin/payments/:paymentId` | Inspect provider IDs, booking/hold history, refunds and related audit records |
+| POST | `/admin/payments/:paymentId/review` | Re-fetch provider state and run the existing payment/inventory confirmation checks; requires a reason |
+| POST | `/admin/payments/:paymentId/refunds` | Initiate an admin-authorized full or partial refund; requires a reason and `Idempotency-Key` header |
+| POST | `/admin/refunds/:refundId/reconcile` | Fetch provider refund state and reconcile the local refund/payment records |
 
 ### Booking creation requirements
 
@@ -217,12 +223,13 @@ The property or applicable booking policy determines the confirmation mode.
 
 **Owner approval:**
 
-- The booking remains `PENDING_OWNER_APPROVAL` until an authorized owner approves it within the configured deadline.
-- The owner action must verify property ownership or assignment.
-- The backend must revalidate inventory and applicable booking conditions.
-- Rejection, timeout, payment failure, and inventory conflict must result in explicit state transitions and appropriate financial handling.
-
-The payment authorization/capture strategy for owner approval must be confirmed with Razorpay before production implementation.
+- Create a pending booking request without creating a payment order or collecting payment.
+- Hold required inventory for exactly two hours; the backend enforces this deadline on every owner action.
+- Only the property's owner or an authorized administrator can approve or reject. Decision operations are transactional and safe to retry.
+- Approval creates the payment record and starts an exact 15-minute guest payment window while retaining inventory. A server-side Razorpay order is created when the guest starts payment.
+- Rejection or the two-hour timeout releases the hold. If the guest misses the payment deadline, expire the booking and payment and release inventory exactly once.
+- Confirm only after server-side Razorpay verification confirms captured payment while the hold remains valid. Late authorization/capture or inconsistent inventory goes to payment review and cannot confirm.
+- Guest and owner receive idempotent in-app notifications; lifecycle email templates are processed by the existing notification worker.
 
 ### Separate state management
 
@@ -273,6 +280,10 @@ These states must be finalized against the approved booking/payment workflow and
 - Support partial refunds if approved by the business rules.
 - Maintain auditable refund state transitions.
 - Do not mark a refund completed solely because a request was submitted to the provider.
+
+The admin payment and refund routes require an authenticated `ADMIN` role and Zod-validated requests. A refund amount is expressed in minor currency units; omitting `amountMinor` requests the remaining refundable balance. The service reserves `REQUESTED`, `PENDING_REVIEW`, `SUBMITTED`, and `PROCESSED` amounts under a PostgreSQL payment-row lock and serializable transaction. The total reserved plus processed amount cannot exceed the verified capture. The same `Idempotency-Key` and request body replay the existing refund; using that key with a different body is rejected.
+
+Razorpay refund acceptance is recorded as `SUBMITTED`. Only a separate provider fetch or a valid `refund.processed` webhook can change it to `PROCESSED`; provider timeouts keep the amount reserved until retry or reconciliation. `refund.failed` releases the reservation. Partial and full refund state is reflected on the Payment record, while the Booking state remains unchanged. No booking is confirmed by an admin status override: review invokes the existing verified-capture and active-inventory path, and an expired/released hold remains in payment review.
 
 ## 5. Owner APIs
 
@@ -326,6 +337,8 @@ All routes are under `/api/v1` and require an authenticated owner, except `POST 
 | DELETE | `/owner/properties/:id/images/:imageId` | Remove an image from an owned property. |
 | PUT | `/owner/properties/room-types/:roomTypeId/inventory` | Update inventory for an owned room type. |
 | GET | `/bookings/owner` | List bookings associated with the authenticated owner's properties. |
+| POST | `/bookings/:id/approve` | Approve a pending request; admins are allowed, and owner actions are scoped to the owner's property. |
+| POST | `/bookings/:id/reject` | Reject a pending request; admins are allowed, and owner actions are scoped to the owner's property. |
 
 The owner resubmission endpoint does not upload or accept identity documents. Document-based KYC is a Phase 2 workflow and must not be inferred from `OwnerVerification.documentReference`.
 
@@ -341,13 +354,13 @@ The owner resubmission endpoint does not upload or accept identity documents. Do
 
 ### Owner booking approval requirements
 
-- Only an authorized owner or explicitly assigned operator may approve or reject a booking.
+- Only the associated property owner or an administrator may approve or reject a booking.
 - Only bookings in an eligible pending state can be acted upon.
-- Enforce the configured approval deadline.
-- Revalidate inventory before approval.
+- Enforce the two-hour approval deadline in the backend.
+- Approval requires an active inventory hold and transactionally extends it to the 15-minute payment deadline.
 - Make approval and rejection operations idempotent.
 - Record the actor, timestamp, decision, and relevant reason.
-- Apply the approved payment authorization/capture and refund strategy.
+- Require server-verified captured payment to confirm; late provider events go to payment review.
 
 ## 6. Admin APIs
 
@@ -370,10 +383,11 @@ Administrative endpoints require explicit permissions, appropriate validation, a
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/admin/bookings` | Search bookings |
-| GET | `/admin/payments` | Search payment records |
-| GET | `/admin/refunds` | Search refund records |
-| POST | `/admin/refunds` | Initiate an authorized refund |
+| GET | `/admin/payments/review` | Paginated payment-review queue |
+| GET | `/admin/payments/:paymentId` | Inspect payment, booking, provider references, refunds and audit history |
+| POST | `/admin/payments/:paymentId/review` | Reconcile provider state and inventory with a mandatory reason |
+| POST | `/admin/payments/:paymentId/refunds` | Submit an idempotent full or partial Razorpay refund with a mandatory reason |
+| POST | `/admin/refunds/:refundId/reconcile` | Reconcile provider refund state |
 | GET | `/admin/commissions/rules` | List commission rules |
 | POST | `/admin/commissions/rules` | Create a commission rule |
 | PATCH | `/admin/commissions/rules/:id` | Update an eligible commission rule |
@@ -523,7 +537,7 @@ Before production release, confirm:
 - Commission taxation and settlement treatment.
 - Cancellation and refund policies.
 - Razorpay production account approval and webhook configuration.
-- Payment authorization/capture strategy for owner approval.
+- Owner approval response deadline and inventory-retention policy.
 - Privacy, retention, and applicable legal obligations.
 
 Do not hard-code unverified tax rates, legal interpretations, payment-provider assumptions, or financial policies.

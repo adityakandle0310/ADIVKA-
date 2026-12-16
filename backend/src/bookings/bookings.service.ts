@@ -12,6 +12,11 @@ import { env } from "../config/env.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import type { CreateBookingInput } from "./booking.schemas.js";
 import { bookingNotificationRecipients } from "../notifications/booking-notification.js";
+import {
+  isDeadlineOpen,
+  ownerApprovalDeadline,
+  ownerPaymentDeadline,
+} from "./booking-deadlines.js";
 
 const DAY_MS = 86_400_000;
 
@@ -70,11 +75,6 @@ export class BookingsService {
     ]);
     if (!property || !roomType)
       throw new NotFoundException("The selected property or room is unavailable.");
-    if (property.bookingMode === "OWNER_APPROVAL") {
-      throw new ConflictException(
-        "Owner-approval checkout is disabled until the payment authorization and refund flow is approved.",
-      );
-    }
     if (
       input.roomCount > roomType.maxRoomsPerBooking ||
       input.guestCount > roomType.maxGuests * input.roomCount
@@ -96,7 +96,13 @@ export class BookingsService {
     const subtotalMinor = roomType.basePriceMinor * BigInt(nights.length) * BigInt(input.roomCount);
     const commissionMinor = (subtotalMinor * BigInt(commissionRule.rateBasisPoints)) / 10_000n;
     const reference = `ADV-${new Date().getUTCFullYear()}-${randomBytes(4).toString("hex").toUpperCase()}`;
-    const expiresAt = new Date(now.getTime() + env.INVENTORY_HOLD_MINUTES * 60_000);
+    const requiresOwnerApproval = property.bookingMode === "OWNER_APPROVAL";
+    const status = requiresOwnerApproval ? "PENDING_OWNER_APPROVAL" : "PAYMENT_PENDING";
+    const approvalDeadline = requiresOwnerApproval ? ownerApprovalDeadline(now) : null;
+    const paymentDeadline = requiresOwnerApproval
+      ? null
+      : new Date(now.getTime() + env.INVENTORY_HOLD_MINUTES * 60_000);
+    const holdExpiresAt = approvalDeadline ?? paymentDeadline!;
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
@@ -122,8 +128,8 @@ export class BookingsService {
                 reference,
                 guestId: actor.id,
                 propertyId: property.id,
-                mode: "INSTANT",
-                status: "PAYMENT_PENDING",
+                mode: property.bookingMode,
+                status,
                 checkIn,
                 checkOut,
                 guestCount: input.guestCount,
@@ -134,6 +140,8 @@ export class BookingsService {
                 commissionBasis: commissionRule.basis,
                 commissionMinor,
                 totalMinor: subtotalMinor,
+                approvalDeadline,
+                paymentDeadline,
                 policySnapshot: property.policies
                   ? {
                       checkInFrom: property.policies.checkInFrom,
@@ -174,7 +182,7 @@ export class BookingsService {
                 },
                 hold: {
                   create: {
-                    expiresAt,
+                    expiresAt: holdExpiresAt,
                     lines: {
                       create: nights.map((date) => ({
                         roomTypeId: roomType.id,
@@ -184,13 +192,17 @@ export class BookingsService {
                     },
                   },
                 },
-                payment: {
-                  create: {
-                    amountMinor: subtotalMinor,
-                    currency: roomType.currency,
-                    status: "CREATED",
-                  },
-                },
+                ...(requiresOwnerApproval
+                  ? {}
+                  : {
+                      payment: {
+                        create: {
+                          amountMinor: subtotalMinor,
+                          currency: roomType.currency,
+                          status: "CREATED",
+                        },
+                      },
+                    }),
                 commissionSnapshot: {
                   create: {
                     commissionRuleId: commissionRule.id,
@@ -205,9 +217,11 @@ export class BookingsService {
                 },
                 statusHistory: {
                   create: {
-                    toStatus: "PAYMENT_PENDING",
+                    toStatus: status,
                     actorId: actor.id,
-                    reason: "Booking created",
+                    reason: requiresOwnerApproval
+                      ? "Owner-approval booking request created."
+                      : "Instant booking created; payment is due.",
                   },
                 },
               },
@@ -221,7 +235,7 @@ export class BookingsService {
             await tx.notification.createMany({
               data: bookingNotificationRecipients({
                 bookingId: created.id,
-                type: "BOOKING_CREATED",
+                type: requiresOwnerApproval ? "OWNER_APPROVAL_REQUESTED" : "BOOKING_CREATED",
                 guestId: actor.id,
                 ownerUserId: owner?.userId ?? null,
                 reference,
@@ -230,6 +244,7 @@ export class BookingsService {
                 checkOut: input.checkOut,
                 totalMinor: subtotalMinor.toString(),
                 currency: roomType.currency,
+                approvalDeadline: approvalDeadline?.toISOString(),
               }),
               skipDuplicates: true,
             });
@@ -272,6 +287,7 @@ export class BookingsService {
         property: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } },
         lines: true,
         payment: true,
+        hold: true,
       },
     });
     return bookings.map((booking) => ({
@@ -282,9 +298,13 @@ export class BookingsService {
       checkOut: booking.checkOut,
       guestCount: booking.guestCount,
       roomCount: booking.roomCount,
+      mode: booking.mode,
+      approvalDeadline: booking.approvalDeadline,
+      paymentDeadline: booking.paymentDeadline,
       totalMinor: booking.totalMinor.toString(),
       currency: booking.currency,
       paymentStatus: booking.payment?.status ?? null,
+      holdExpiresAt: booking.hold?.expiresAt ?? null,
       property: {
         id: booking.property.id,
         slug: booking.property.slug,
@@ -302,6 +322,7 @@ export class BookingsService {
         property: true,
         lines: { include: { roomType: true } },
         payment: true,
+        hold: { include: { lines: true } },
         statusHistory: { orderBy: { createdAt: "asc" } },
       },
     });
@@ -376,6 +397,206 @@ export class BookingsService {
     return { id: result.id, status: result.status };
   }
 
+  async approveOwnerRequest(actor: AuthenticatedActor, bookingId: string) {
+    return this.decideOwnerRequest(actor, bookingId, "APPROVE");
+  }
+
+  async rejectOwnerRequest(actor: AuthenticatedActor, bookingId: string) {
+    return this.decideOwnerRequest(actor, bookingId, "REJECT");
+  }
+
+  private async decideOwnerRequest(
+    actor: AuthenticatedActor,
+    bookingId: string,
+    decision: "APPROVE" | "REJECT",
+  ) {
+    if (actor.role !== UserRole.OWNER && actor.role !== UserRole.ADMIN)
+      throw new ForbiddenException("Only the property's owner or an administrator can decide.");
+    if (actor.role === UserRole.OWNER && !actor.ownerProfileId)
+      throw new ForbiddenException("An owner profile is required.");
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(
+          async (tx) => {
+            const booking = await tx.booking.findUnique({
+              where: { id: bookingId },
+              include: {
+                property: { include: { ownerProfile: { select: { id: true, userId: true } } } },
+                hold: { include: { lines: true } },
+                payment: true,
+                statusHistory: {
+                  orderBy: { createdAt: "desc" },
+                  take: 10,
+                },
+              },
+            });
+            if (!booking) throw new NotFoundException("Booking request not found.");
+            if (
+              actor.role === UserRole.OWNER &&
+              booking.property.ownerProfile.id !== actor.ownerProfileId
+            ) {
+              throw new ForbiddenException("This booking belongs to another owner.");
+            }
+
+            const decisionReason =
+              decision === "APPROVE"
+                ? "Owner approved booking request."
+                : "Owner rejected booking request.";
+            const replayedDecision = booking.statusHistory.some(
+              (entry) =>
+                entry.actorId === actor.id &&
+                entry.toStatus === (decision === "APPROVE" ? "PAYMENT_PENDING" : "REJECTED") &&
+                entry.reason === decisionReason,
+            );
+            if (replayedDecision) return this.serializeBooking(booking);
+
+            const now = new Date();
+            if (booking.mode !== "OWNER_APPROVAL" || booking.status !== "PENDING_OWNER_APPROVAL") {
+              throw new ConflictException("This booking is no longer awaiting an owner decision.");
+            }
+            if (!isDeadlineOpen(booking.approvalDeadline, now))
+              throw new ConflictException("The two-hour owner response window has expired.");
+            if (
+              !booking.hold ||
+              booking.hold.status !== "ACTIVE" ||
+              booking.hold.expiresAt <= now
+            ) {
+              throw new ConflictException("The inventory reservation has expired.");
+            }
+
+            if (decision === "REJECT") {
+              await this.releaseHold(tx, booking.hold.id);
+              const changed = await tx.booking.updateMany({
+                where: {
+                  id: booking.id,
+                  mode: "OWNER_APPROVAL",
+                  status: "PENDING_OWNER_APPROVAL",
+                  approvalDeadline: { gt: now },
+                },
+                data: { status: "REJECTED" },
+              });
+              if (changed.count !== 1)
+                throw new ConflictException("This booking request was already decided.");
+              await tx.bookingStatusHistory.create({
+                data: {
+                  bookingId: booking.id,
+                  fromStatus: booking.status,
+                  toStatus: "REJECTED",
+                  actorId: actor.id,
+                  reason: decisionReason,
+                },
+              });
+              await tx.notification.createMany({
+                data: bookingNotificationRecipients({
+                  bookingId: booking.id,
+                  type: "OWNER_APPROVAL_REJECTED",
+                  guestId: booking.guestId,
+                  ownerUserId: null,
+                  reference: booking.reference,
+                  propertyTitle: booking.property.title,
+                  checkIn: booking.checkIn.toISOString().slice(0, 10),
+                  checkOut: booking.checkOut.toISOString().slice(0, 10),
+                  totalMinor: booking.totalMinor.toString(),
+                  currency: booking.currency,
+                }),
+                skipDuplicates: true,
+              });
+              await tx.auditLog.create({
+                data: {
+                  actorId: actor.id,
+                  action: "booking.owner_rejected",
+                  resource: "booking",
+                  resourceId: booking.id,
+                },
+              });
+              return { id: booking.id, reference: booking.reference, status: "REJECTED" };
+            }
+
+            if (booking.payment)
+              throw new ConflictException("Payment must not exist before owner approval.");
+            const paymentDeadline = ownerPaymentDeadline(now);
+            const extended = await tx.inventoryHold.updateMany({
+              where: {
+                id: booking.hold.id,
+                status: "ACTIVE",
+                expiresAt: { gt: now },
+              },
+              data: { expiresAt: paymentDeadline },
+            });
+            if (extended.count !== 1)
+              throw new ConflictException("The inventory reservation has expired.");
+            const changed = await tx.booking.updateMany({
+              where: {
+                id: booking.id,
+                mode: "OWNER_APPROVAL",
+                status: "PENDING_OWNER_APPROVAL",
+                approvalDeadline: { gt: now },
+              },
+              data: { status: "PAYMENT_PENDING", paymentDeadline },
+            });
+            if (changed.count !== 1)
+              throw new ConflictException("This booking request was already decided.");
+            await tx.payment.create({
+              data: {
+                bookingId: booking.id,
+                amountMinor: booking.subtotalMinor,
+                currency: booking.currency,
+                status: "CREATED",
+              },
+            });
+            await tx.bookingStatusHistory.create({
+              data: {
+                bookingId: booking.id,
+                fromStatus: booking.status,
+                toStatus: "PAYMENT_PENDING",
+                actorId: actor.id,
+                reason: decisionReason,
+              },
+            });
+            await tx.notification.createMany({
+              data: bookingNotificationRecipients({
+                bookingId: booking.id,
+                type: "OWNER_APPROVAL_APPROVED",
+                guestId: booking.guestId,
+                ownerUserId: null,
+                reference: booking.reference,
+                propertyTitle: booking.property.title,
+                checkIn: booking.checkIn.toISOString().slice(0, 10),
+                checkOut: booking.checkOut.toISOString().slice(0, 10),
+                totalMinor: booking.totalMinor.toString(),
+                currency: booking.currency,
+                paymentDeadline: paymentDeadline.toISOString(),
+              }),
+              skipDuplicates: true,
+            });
+            await tx.auditLog.create({
+              data: {
+                actorId: actor.id,
+                action: "booking.owner_approved",
+                resource: "booking",
+                resourceId: booking.id,
+                metadata: { paymentDeadline: paymentDeadline.toISOString() },
+              },
+            });
+            return {
+              id: booking.id,
+              reference: booking.reference,
+              status: "PAYMENT_PENDING",
+              paymentDeadline,
+              holdExpiresAt: paymentDeadline,
+            };
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (error) {
+        if (attempt < 2 && isRetryableSerializationFailure(error)) continue;
+        throw error;
+      }
+    }
+    throw new ConflictException("The booking decision could not be completed. Please retry.");
+  }
+
   async ownerBookings(actor: AuthenticatedActor) {
     if (actor.role !== UserRole.OWNER || !actor.ownerProfileId)
       throw new ForbiddenException("An owner profile is required.");
@@ -387,6 +608,7 @@ export class BookingsService {
           property: { select: { id: true, title: true } },
           lines: { include: { roomType: { select: { name: true } } } },
           payment: true,
+          hold: true,
         },
         take: 100,
       })
@@ -395,6 +617,10 @@ export class BookingsService {
           id: row.id,
           reference: row.reference,
           status: row.status,
+          mode: row.mode,
+          approvalDeadline: row.approvalDeadline,
+          paymentDeadline: row.paymentDeadline,
+          holdExpiresAt: row.hold?.expiresAt ?? null,
           checkIn: row.checkIn,
           checkOut: row.checkOut,
           guestCount: row.guestCount,

@@ -102,8 +102,6 @@ Out-of-scope items must not be introduced into the initial release without an ex
 The following items require further confirmation or validation before the relevant production functionality is enabled:
 
 - Cancellation and refund policy, including deadlines and partial-refund rules.
-- Owner-approval deadline and payment authorization/capture strategy.
-- Inventory retention policy while owner approval is pending.
 - Commission percentage, calculation basis, applicable taxes, and settlement rules.
 - GST, invoicing, owner KYC, marketplace obligations, and other applicable Indian regulatory requirements.
 - Razorpay production approval, webhook configuration, and supported payment flows.

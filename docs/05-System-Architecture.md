@@ -319,20 +319,14 @@ A frontend redirect or payment success callback must never independently confirm
 
 ### 6.3 Owner-Approval Workflow
 
-1. Validate the booking request and inventory.
-2. Create the expiring inventory hold.
-3. Create the payment order using the approved payment strategy.
-4. Verify payment server-side.
-5. Move the booking into `PENDING_OWNER_APPROVAL`.
-6. Notify the authorized owner.
-7. Wait for an authorized owner decision within the configured deadline.
-8. On approval, revalidate inventory and applicable booking conditions.
-9. Confirm the booking only after successful approval and revalidation.
-10. On rejection, timeout, or inventory loss, execute the configured refund, void, compensation, or reconciliation workflow.
+1. Validate the request and atomically hold inventory for two hours in `PENDING_OWNER_APPROVAL`, without a payment record or order.
+2. Notify the guest and property owner; only that owner or an administrator can decide before the backend deadline.
+3. On approval, transactionally require the active hold, extend it for 15 minutes, create the payment record, and notify the guest.
+4. Create a Razorpay order server-side when the guest starts payment. Confirm only after server-side verification of captured payment and inventory validation.
+5. On rejection or two-hour timeout, close the request and release the hold. On payment timeout, expire booking/payment and release inventory exactly once.
+6. Route late authorization/capture and inventory inconsistencies to payment review; they cannot confirm the booking.
 
-The booking must remain `PENDING_OWNER_APPROVAL` until an authorized owner approves it.
-
-The payment authorization/capture approach must be validated against Razorpay's supported capabilities and applicable legal and operational requirements before production. The architecture must not assume unsupported delayed-capture behavior.
+The booking remains `PENDING_OWNER_APPROVAL` until an authorized owner/admin decision or the two-hour timeout. Inventory remains reserved while waiting. The approved payment window after approval is 15 minutes.
 
 ### 6.4 Idempotency and Failure Recovery
 

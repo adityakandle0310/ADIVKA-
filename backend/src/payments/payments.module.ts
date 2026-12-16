@@ -1,9 +1,19 @@
 import { Module } from "@nestjs/common";
-import { PaymentsController, RazorpayWebhookController } from "./payments.controller.js";
+import {
+  AdminPaymentsController,
+  AdminRefundsController,
+  PaymentsController,
+  RazorpayWebhookController,
+} from "./payments.controller.js";
 import { PaymentsService } from "./payments.service.js";
 
 @Module({
-  controllers: [PaymentsController, RazorpayWebhookController],
+  controllers: [
+    PaymentsController,
+    AdminPaymentsController,
+    AdminRefundsController,
+    RazorpayWebhookController,
+  ],
   providers: [PaymentsService],
   exports: [PaymentsService],
 })

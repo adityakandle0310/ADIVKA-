@@ -255,18 +255,20 @@ Acceptance requirement: a booking configured for `INSTANT` becomes confirmed onl
 
 Test:
 
-- Booking enters `PENDING_OWNER_APPROVAL`.
+- Booking enters `PENDING_OWNER_APPROVAL`, has no payment record, and holds inventory for exactly two hours.
 - Payment verification succeeds but the owner has not approved.
-- Authorized owner approves within the configured deadline.
-- Owner rejects the booking.
-- Approval deadline expires.
-- Owner attempts to approve after the deadline.
-- Unauthorized owner attempts to approve or reject.
-- Inventory becomes unavailable before approval.
-- Payment authorization or capture fails.
-- Refund or payment recovery is required.
+- Correct property owner or administrator approves within the deadline; another owner and a guest are rejected.
+- Duplicate owner decision does not create another payment record or extend the deadline.
+- Owner rejection releases inventory exactly once.
+- Approval at the exact two-hour cutoff is rejected; expiry at the cutoff is idempotent.
+- Approval creates a 15-minute payment deadline and keeps inventory held.
+- Payment expiry at the exact 15-minute cutoff expires booking/payment and releases inventory once.
+- Verified owner-approved capture confirms only within the payment window; late capture/authorization goes to review.
+- Duplicate and out-of-order provider events and delayed/retried worker scans do not revive or double-process the booking.
+- Two simultaneous requests for the last room cannot oversell inventory in either booking mode.
+- All seven approved categories validate; an unsupported category is rejected.
 
-Acceptance requirement: a booking configured for `OWNER_APPROVAL` remains pending until an authorized owner approves it and all required confirmation checks succeed.
+Acceptance requirement: a booking configured for `OWNER_APPROVAL` remains pending until an authorized decision within two hours. Inventory is held until rejection/timeout or for the 15-minute post-approval payment window. The booking becomes confirmed only after server-side Razorpay verification of captured payment and valid inventory.
 
 ## 10. Payment, Webhook, and Refund Testing
 
@@ -546,20 +548,37 @@ No critical requirement should be considered verified without an associated pass
 The following rules are mandatory:
 
 1. A property configured as `INSTANT` becomes confirmed only after server-side payment verification and inventory validation.
-2. A property configured as `OWNER_APPROVAL` remains pending after payment verification until an authorized owner approves it.
-3. Owner rejection and approval-deadline expiry follow the correct financial workflow and idempotent refund handling.
-4. An owner cannot approve or reject another owner's booking.
-5. Changing a property's confirmation mode does not alter existing booking snapshots.
-6. Commission is calculated using the configured rule and its rate, basis, amount, currency, and version are snapshotted.
-7. Later commission rule changes do not alter historical bookings.
-8. Only approved owners can publish properties.
-9. India-first configuration is used for currency, payment, tax, and operational workflows.
-10. Payment confirmation cannot rely solely on a browser redirect.
-11. Inventory updates for a multi-night booking must succeed together or roll back.
-12. Duplicate payment or webhook events cannot cause duplicate financial actions.
+2. A property configured as `OWNER_APPROVAL` remains pending before payment until an authorized owner approves it; no payment order is created while pending.
+3. Owner approval revalidates inventory before creating a payment order; confirmation follows only after server-side payment verification and inventory validation.
+4. Owner rejection and approval-deadline expiry before payment close the request, release any active hold under the approved inventory policy, and create no refund.
+5. An owner cannot approve or reject another owner's booking.
+6. Changing a property's confirmation mode does not alter existing booking snapshots.
+7. Commission is calculated using the configured rule and its rate, basis, amount, currency, and version are snapshotted.
+8. Later commission rule changes do not alter historical bookings.
+9. Only approved owners can publish properties.
+10. India-first configuration is used for currency, payment, tax, and operational workflows.
+11. Payment confirmation cannot rely solely on a browser redirect.
+12. Inventory updates for a multi-night booking must succeed together or roll back.
+13. Duplicate payment or webhook events cannot cause duplicate financial actions.
 
 ## 21. Final Quality Principle
 
 ADIVKA is ready for release only when its critical marketplace workflows are verified through automated and integration testing, booking and payment state remain trustworthy under failures and concurrent operations, and security and operational requirements are satisfied.
 
 Testing must validate not only successful workflows but also unauthorized access, duplicate requests, timeouts, partial failures, recovery, and financial consistency.
+
+## 22. Payment review and refund regression coverage
+
+Automated payment tests must cover admin-only authorization; queue pagination/filter validation; mandatory review/refund reasons; verified provider/order/payment association; review reconciliation with both active and expired inventory holds; full and partial refund requests; idempotency-key replay and request-body conflicts; concurrent amount reservations; captured-balance limits; provider errors/timeouts; refund signature rejection; duplicate and out-of-order refund webhooks; final processed/failed state synchronization; audit events; and guest refund notifications. Razorpay SDK/provider calls in automated tests must be mocked.
+
+Database concurrency tests must assert that successful plus pending refunds never exceed the captured amount. They may run only after inspecting the effective `DATABASE_URL` and confirming that it targets `adivka_test`; development and production databases must not be used. The Vitest configuration disables file-level parallelism when `RUN_DB_INTEGRATION=true` because the guarded integration files share the seeded database. Do not run migration deployment, seed, reset, or integration tests against an unverified target.
+
+## 23. Notification delivery reliability
+
+Notification delivery tests must cover concurrent dispatchers and worker claims, stale processing recovery, active claims, bounded queue/database attempts, final failure fencing, and stale jobs attempting to overwrite newer delivery generations. A persistent notification row remains available in-app when email is skipped, fails, or has an ambiguous provider outcome.
+
+Workers claim notifications atomically with a per-claim token. Completion, skip, retry, and final-failure writes must match that token and the recovery generation. The 15-minute stale threshold must exceed the bounded 60-second Resend request timeout. Stale recoveries are counted and timestamped, and automatic worker recovery is capped at three generations.
+
+Resend retains an email idempotency key for 24 hours. ADIVKA keeps one stable key per notification and stops automatic retries one hour before that provider window expires. The practical guarantee is a durable in-app notification plus up to five provider attempts using that stable key; Resend suppresses duplicate requests within its retention window, but provider acceptance and local database persistence cannot be atomic. If a send may have been accepted but delivery was not recorded, the local notification stays available and the email outcome is recorded as unknown; automatic email delivery stops rather than risking a duplicate after the provider window. Email delivery is not guaranteed exactly once. See [Resend's idempotency-key documentation](https://resend.com/changelog/idempotency-keys).
+
+BullMQ job IDs deduplicate concurrent dispatches only while the corresponding queue job is retained. Failed jobs are retained for a bounded period so a still-pending row can be dispatched again after transient database outages; database claim fencing remains authoritative after queue auto-removal. Graceful shutdown must wait for active worker jobs and final failure-state writes; ungraceful exits are recovered by BullMQ stalled-job handling and the persisted notification lease.

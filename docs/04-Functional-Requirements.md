@@ -48,9 +48,9 @@ Guest enters traveller details → backend recalculates the booking price → ba
 
 The final booking outcome depends on the configured confirmation mode:
 
-- **INSTANT:** After successful server-side payment verification and inventory validation, the backend transitions the booking to `CONFIRMED`.
-- **OWNER_APPROVAL:** After payment verification, the booking enters `PENDING_OWNER_APPROVAL`. The owner receives a booking request and must respond within the configured deadline. Approval requires inventory revalidation before confirmation.
-- **Rejection or expiry:** If the owner rejects, the deadline expires, or inventory cannot be retained, the booking moves to the appropriate rejected or expired outcome. The configured refund or payment-void process is initiated.
+- **INSTANT:** The backend creates a time-limited inventory hold and payment order. After successful server-side payment verification and inventory validation, the backend transitions the booking to `CONFIRMED`.
+- **OWNER_APPROVAL:** The backend creates a pending request without payment and holds inventory for exactly two hours. The associated owner or an authorized administrator can approve or reject before the deadline. Approval creates the payment record and starts a 15-minute payment window while inventory remains held; the Razorpay order is created when the guest starts payment. The booking is confirmed only after server verification of capture.
+- **Rejection or expiry:** Rejection or the two-hour deadline releases inventory. Missing the 15-minute payment deadline expires the booking and payment and releases inventory exactly once. Late or out-of-order provider events cannot confirm an expired booking and are sent to review where necessary.
 
 The guest must see the actual backend booking status. A frontend redirect or payment success screen alone must never confirm a booking.
 
@@ -235,8 +235,6 @@ Implementation must follow the approved modular-monolith architecture and preser
 The following items require explicit confirmation before the relevant production functionality is enabled:
 
 - Cancellation and refund policy, including deadlines and partial-refund rules.
-- Owner-approval deadline and payment authorization/capture strategy.
-- Inventory retention policy while owner approval is pending.
 - Commission percentage, calculation basis, applicable taxes, and settlement rules.
 - GST, invoice, owner KYC, marketplace obligations, and other applicable Indian regulatory requirements.
 - Razorpay production approval, webhook configuration, and supported payment flows.

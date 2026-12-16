@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import { useIdentity } from "@/lib/identity";
 import { apiFetch, formatINR } from "@/lib/api";
 import { reconcileCheckoutFailure } from "@/lib/payment-reconciliation";
+import { propertyCategoryLabel } from "@/lib/property-categories";
+import { BookingCountdown } from "@/components/booking-countdown";
+import { BookingPaymentAction } from "@/components/booking-payment-action";
 
 interface RoomType {
   id: string;
@@ -27,6 +30,7 @@ interface PropertyDetailData {
   address: string;
   city: string;
   state: string;
+  category: string | null;
   amenities: string[];
   bookingMode: "INSTANT" | "OWNER_APPROVAL";
   policies: {
@@ -60,6 +64,14 @@ interface CheckoutResult {
 }
 interface CheckoutFailure {
   error?: { description?: string; metadata?: { payment_id?: string } };
+}
+
+interface OwnerApprovalBooking {
+  id: string;
+  reference: string;
+  status: string;
+  approvalDeadline: string | null;
+  paymentDeadline: string | null;
 }
 
 declare global {
@@ -111,6 +123,9 @@ export function PropertyDetail({
   const [roomTypeId, setRoomTypeId] = useState("");
   const [state, setState] = useState("");
   const [pendingBookingId, setPendingBookingId] = useState<string | null>(null);
+  const [ownerApprovalBooking, setOwnerApprovalBooking] = useState<OwnerApprovalBooking | null>(
+    null,
+  );
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const checkoutBusyRef = useRef(false);
   const { identity } = useIdentity();
@@ -137,6 +152,30 @@ export function PropertyDetail({
       active = false;
     };
   }, [slug, checkIn, checkOut]);
+
+  useEffect(() => {
+    if (
+      !ownerApprovalBooking ||
+      identity?.role !== "GUEST" ||
+      !["PENDING_OWNER_APPROVAL", "PAYMENT_PENDING"].includes(ownerApprovalBooking.status)
+    )
+      return;
+    let active = true;
+    const refreshStatus = () => {
+      void apiFetch<OwnerApprovalBooking>(
+        `/bookings/${encodeURIComponent(ownerApprovalBooking.id)}`,
+      )
+        .then((booking) => {
+          if (active) setOwnerApprovalBooking(booking);
+        })
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(refreshStatus, 10_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [identity?.id, identity?.role, ownerApprovalBooking]);
 
   const selectedRoom = useMemo(
     () => property?.roomTypes.find((room) => room.id === roomTypeId) ?? null,
@@ -205,37 +244,39 @@ export function PropertyDetail({
       setCheckoutBusy(false);
       return;
     }
-    if (property.bookingMode !== "INSTANT") {
-      setState(
-        "This stay requires owner approval. Checkout is disabled until the safe payment authorization and refund policy is approved.",
-      );
-      checkoutBusyRef.current = false;
-      setCheckoutBusy(false);
-      return;
-    }
-    setState("Creating a secure inventory hold…");
+    setState(
+      property.bookingMode === "OWNER_APPROVAL"
+        ? "Sending your request and reserving the selected rooms…"
+        : "Creating a secure inventory hold…",
+    );
     try {
       let bookingId = pendingBookingId;
       let reference = "";
       if (!bookingId) {
-        const booking = await apiFetch<{ id: string; reference: string; status: string }>(
-          "/bookings",
-          {
-            method: "POST",
-            headers: { "Idempotency-Key": crypto.randomUUID() },
-            body: JSON.stringify({
-              propertyId: property.id,
-              roomTypeId: selectedRoom.id,
-              checkIn,
-              checkOut,
-              guestCount: guests,
-              roomCount: rooms,
-            }),
-          },
-        );
+        const booking = await apiFetch<OwnerApprovalBooking & { mode: string }>("/bookings", {
+          method: "POST",
+          headers: { "Idempotency-Key": crypto.randomUUID() },
+          body: JSON.stringify({
+            propertyId: property.id,
+            roomTypeId: selectedRoom.id,
+            checkIn,
+            checkOut,
+            guestCount: guests,
+            roomCount: rooms,
+          }),
+        });
         bookingId = booking.id;
         reference = booking.reference;
         setPendingBookingId(booking.id);
+        if (booking.mode === "OWNER_APPROVAL") {
+          setOwnerApprovalBooking(booking);
+          setState(
+            "Request sent. The room is reserved while the owner responds; no payment is due yet.",
+          );
+          checkoutBusyRef.current = false;
+          setCheckoutBusy(false);
+          return;
+        }
       }
       setState("Preparing Razorpay test checkout…");
       const order = await apiFetch<TestOrder>(`/payments/bookings/${bookingId}/order`, {
@@ -386,7 +427,7 @@ export function PropertyDetail({
         <div className="detail-hero-shade" />
         <div className="detail-hero-copy">
           <span className="eyebrow">
-            {property.city} · {property.state}
+            {propertyCategoryLabel(property.category)} · {property.city} · {property.state}
           </span>
           <h1>{property.title}</h1>
           <p>{property.address}</p>
@@ -589,22 +630,61 @@ export function PropertyDetail({
             Taxes and other fees are not included in this estimate because no approved tax/fee rules
             are configured.
           </p>
-          <button
-            className="button button-primary"
-            disabled={!selectedRoom || checkoutBusy || hasInsufficientAvailability}
-            onClick={startBooking}
-          >
-            {checkoutBusy
-              ? "Checkout in progress…"
-              : pendingBookingId
-                ? "Retry checkout"
-                : "Continue to checkout"}{" "}
-            <span aria-hidden="true">→</span>
-          </button>
+          {ownerApprovalBooking ? (
+            <div className="owner-request-panel" aria-live="polite">
+              {ownerApprovalBooking.status === "PENDING_OWNER_APPROVAL" ? (
+                <>
+                  <strong>Awaiting owner approval</strong>
+                  <p>
+                    Your rooms are reserved for up to two hours. You will pay only after the owner
+                    approves this request.
+                  </p>
+                  <BookingCountdown deadline={ownerApprovalBooking.approvalDeadline} />
+                </>
+              ) : ownerApprovalBooking.status === "PAYMENT_PENDING" ? (
+                <>
+                  <strong>Approved — payment is due</strong>
+                  <p>Complete payment within 15 minutes to confirm this booking.</p>
+                  <BookingCountdown deadline={ownerApprovalBooking.paymentDeadline} />
+                  <BookingPaymentAction
+                    bookingId={ownerApprovalBooking.id}
+                    propertyTitle={property.title}
+                    onStatus={setState}
+                  />
+                </>
+              ) : ownerApprovalBooking.status === "CONFIRMED" ? (
+                <strong>Your booking is confirmed.</strong>
+              ) : ownerApprovalBooking.status === "REJECTED" ? (
+                <strong>The owner declined the request. The inventory hold was released.</strong>
+              ) : ownerApprovalBooking.status === "EXPIRED" ? (
+                <strong>The request expired. The inventory hold was released.</strong>
+              ) : (
+                <strong>Booking status: {ownerApprovalBooking.status.replaceAll("_", " ")}.</strong>
+              )}
+              <Link className="text-link" href="/account/bookings">
+                View My stays
+              </Link>
+            </div>
+          ) : (
+            <button
+              className="button button-primary"
+              disabled={!selectedRoom || checkoutBusy || hasInsufficientAvailability}
+              onClick={startBooking}
+            >
+              {checkoutBusy
+                ? "Checkout in progress…"
+                : pendingBookingId
+                  ? "Retry checkout"
+                  : property.bookingMode === "OWNER_APPROVAL"
+                    ? "Request this stay"
+                    : "Continue to checkout"}{" "}
+              <span aria-hidden="true">→</span>
+            </button>
+          )}
           <div className="inline-note">
             {property.bookingMode === "INSTANT"
               ? "Razorpay checkout uses configured test credentials only. Confirmation follows server-side verification."
-              : "Owner-approval checkout is not enabled yet."}
+              : "The owner has two hours to respond. If approved, you have 15 minutes to pay."}
           </div>
           {state && (
             <p className="muted small" role="status">

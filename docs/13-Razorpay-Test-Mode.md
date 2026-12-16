@@ -70,16 +70,22 @@ Save the endpoint and verify it is enabled. Do not add the temporary URL to the 
 
 ## Database concurrency test isolation
 
-The booking concurrency integration test can change inventory and create/delete records. Run it only against a dedicated disposable PostgreSQL database whose database name ends in `_test` or `-test`. Do not set `RUN_DB_INTEGRATION=true` against a development or production database. Apply migrations and seed that isolated database before running the test.
+The booking integration tests can change inventory and create/delete records. The repository guards them to `adivka_test`; set `DATABASE_URL` explicitly to that isolated database before `RUN_DB_INTEGRATION=true`. Never point these tests at the development or production database. Apply forward migrations and seed only the isolated test database before running them.
 
 ## What automated tests prove
 
-The backend unit tests sign exact raw JSON bytes with a test-only HMAC secret and exercise accepted/rejected signatures, duplicate events, order/payment state changes, retry after transaction failure, amount mismatch, and late capture. Frontend tests verify that the failure callback helper posts a payment ID to the authenticated reconciliation API and surfaces API errors. These tests do not contact Razorpay, Cloudflare, PostgreSQL, or Redis. Confirm real delivery only by observing an actual Dashboard event delivery, tunnel request, and corresponding API request log.
+The backend unit tests sign exact raw JSON bytes with a test-only HMAC secret and exercise accepted/rejected signatures, duplicate events, order/payment state changes, retry after transaction failure, amount mismatch, and late capture. Frontend tests verify that the failure callback helper posts a payment ID to the authenticated reconciliation API and surfaces API errors. These tests do not contact Razorpay, Cloudinary, PostgreSQL, or Redis. Confirm real delivery only by observing an actual Dashboard event delivery, tunnel request, and corresponding API request log.
 
 ## Current limitations
 
 - Only Test Mode keys are accepted; production payment processing is intentionally unavailable.
-- Owner-approval capture/refund behavior, paid-booking cancellation, automatic refunds, and production reconciliation operations remain gated on business decisions.
+- Owner-approval requests hold inventory for two hours without creating a payment order. Approval creates the payment record and opens a 15-minute window; the Razorpay order is created when the guest starts checkout. A verified capture is required to confirm. Paid-booking cancellation, automatic refunds, and production reconciliation operations remain gated on their business and provider decisions.
 - A payment failure can leave its booking pending until a guest cancels it or the hold-expiry worker releases the hold.
 - `order_id`-less provider failures are reconciled only when the provider confirms the payment is among attempts for the booking's server-created order. Unmatched events are recorded as ignored for manual reconciliation.
 - Local success/failure of API callbacks does not establish that Razorpay delivered a webhook.
+
+## Admin payment review and refund verification
+
+The admin operations page exposes the payment-review queue, payment/booking/provider details, reasoned provider reconciliation, refund history, and idempotent full/partial refund submission. If a captured payment arrives after its original hold expires, provider reconciliation keeps the booking in `PAYMENT_REVIEW_REQUIRED`; it never recreates inventory. A refund remains `SUBMITTED` until a separate provider fetch or signed `refund.processed` event confirms it. The refund webhook events configured for this feature are `refund.created`, `refund.processed`, and `refund.failed`.
+
+The automated refund suite uses mocked Razorpay SDK responses for provider acceptance, status fetches, timeouts, amount mismatches, and signed webhook payloads. It does not send requests to Razorpay or move money. No live or Test Mode refund request was made during the current implementation session. Production activation requires separate operational review, approved cancellation/refund policy, provider readiness, and staging verification.

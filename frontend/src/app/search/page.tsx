@@ -17,6 +17,7 @@ export default async function SearchPage({
     minPrice: get("minPrice"),
     maxPrice: get("maxPrice"),
     amenities: get("amenities"),
+    category: get("category"),
     sort: get("sort") || "recommended",
     page,
   };

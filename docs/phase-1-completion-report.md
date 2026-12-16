@@ -1,72 +1,76 @@
 # ADIVKA Phase 1 Completion Report
 
-**Date:** 2026-12-14 | **Branch:** `codex/phase-1-completion` | **Baseline:** `c67a487`
+**Date:** 2026-12-16
+**Branch:** `codex/phase-1-completion`
+**HEAD:** `e536365` (work remains uncommitted)
 
-## Executive status
+## Status
 
-- **Phase 1 engineering: PARTIALLY COMPLETE.** Implemented and tested foundations, authentication, owner/property management, notifications, support, commissions, and instant booking are present. Owner-approval payments/refunds, approved property-type filters, database runtime verification, and authenticated browser journeys remain incomplete.
-- **Production readiness: NOT READY.** PostgreSQL/Redis, staging hosting, live provider configuration, business/legal policies, monitoring and recovery evidence are unavailable or unresolved.
+The requested owner-approval workflow and approved property categories are implemented and passed local automated verification. The overall Phase 1 project remains **partially complete** because staging, authenticated browser end-to-end coverage, production-provider verification, refunds, taxes/fees, and other production-readiness work remain open.
 
-The existing repository and branch were preserved. No project regeneration, destructive database operation, Docker-volume deletion, or push was performed.
+No new project or branch was created. Existing work and untracked files were preserved. No commit or push was made.
 
-## Implemented work
+## Implemented
 
-- Workspace formatting, lint/typecheck/build scripts and CI checks.
-- Email/password registration and login, Argon2id, Redis-backed production session configuration, CSRF protection, session revocation, email verification, optional phone verification, account recovery, and account security UI.
-- Owner application review, profile editing, audit history, and a new safe resubmission workflow for `REJECTED` and `NEEDS_INFORMATION` applications. Resubmission conditionally reopens the profile, clears its current review note and verification timestamp, appends a new `PENDING` history record, and keeps prior review records intact. The owner page now provides resubmission and review history.
-- Property lifecycle and policies; room types, amenities, bed configuration, inventory, property image ordering/removal, and guest-facing details/search filters.
-- Instant booking holds, payment verification/webhooks, commission rules/snapshots, support ticket threads/status, recipient-scoped booking notifications, and retryable notification jobs.
-- Read-only staging health helper at [`scripts/staging-smoke.mjs`](../scripts/staging-smoke.mjs).
+- Owner-approval requests reserve all requested nights in a PostgreSQL transaction and enter `PENDING_OWNER_APPROVAL` without creating a payment record or Razorpay order.
+- Owner decision deadline is exactly two hours. Only the associated owner or an administrator can approve/reject. Replayed decisions are idempotent; invalid, late, cross-owner, or duplicate transitions are rejected.
+- Approval transactionally creates the payment record and extends the hold for exactly 15 minutes. The server creates the Razorpay test order when the guest starts payment.
+- Rejection, owner timeout, and payment timeout release held inventory once. Payment timeout expires booking/payment. Late authorization/capture or inconsistent inventory enters payment review and cannot confirm the booking.
+- Booking confirmation still requires server-side Razorpay verification of a captured payment and valid inventory. Webhook handling remains idempotent across duplicate and out-of-order events.
+- Guest booking detail/list/property views show pending, countdown, payment action, rejection, and expiry states. The owner dashboard lists requests and exposes approve/reject actions with server-refreshed state.
+- Property categories are restricted to Hotel, Resort, Homestay, Guest House, Hostel, Apartment, and Villa across the database enum, API validation, owner forms, search filtering, cards, and details.
+- Added lifecycle notifications and email templates for owner request/decision/expiry and payment expiry using the existing notification and BullMQ worker infrastructure.
 
-The resubmission implementation is in [`owners.service.ts`](../backend/src/owners/owners.service.ts), its owner-only HTTP route is in [`owners.controller.ts`](../backend/src/owners/owners.controller.ts), and the owner experience is in [`page.tsx`](../frontend/src/app/owner/page.tsx).
+## Files changed
 
-## Verification evidence
+- **Backend/data:** `backend/prisma/schema.prisma`, the new migration below, `backend/prisma/seed.ts`, booking controller/service/expiry/deadline code, worker, payment service, property schemas/service, notification types/templates, and related unit/integration tests.
+- **Frontend:** owner workspace, property details, booking history/detail, search/filter/results/cards, API types, category/countdown/payment components, notification text, and tests.
+- **Documentation:** confirmed decisions, business/SRS/functional/database/API/workflow/security/testing/deployment/Razorpay docs, design architecture/project/implementation/test plans, progress log, and completion audit/report.
+
+## Database migration
+
+Created and applied only to the isolated `adivka_test` database:
+
+`backend/prisma/migrations/20261216120000_owner_approval_and_property_categories/migration.sql`
+
+It adds a nullable `PropertyCategory` column (preserving legacy rows), the exact seven-value enum, `Booking.paymentDeadline`, `PaymentStatus.EXPIRED`, and supporting indexes. The seeded development database `adivka` was not modified. The existing PostgreSQL/Redis Compose volumes were left intact.
+
+## Verification results
 
 | Check | Result |
 |---|---|
-| Backend Vitest suite | **169 passed, 2 skipped** across 22 files. Both skips are PostgreSQL integration tests. |
-| Frontend Vitest suite | **6 passed** across 2 files. |
-| Backend typecheck and ESLint | Passed. |
-| Frontend typecheck and ESLint | Passed. |
-| Backend/Nest production build | Passed. |
-| Frontend/Next production build | Passed; `/owner` and `/account/notifications` are included. |
-| Prisma client generation and schema validation | Passed. |
-| Root configured Prettier check | Passed. |
-| Docker Compose configuration | `docker compose config --quiet` passed. |
-| Owner resubmission tests | 11 focused service/HTTP tests passed. |
-| Staging smoke helper | Passed against a local HTTP test server. This verifies the helper only, not a deployed staging environment. |
+| Backend unit suite (`pnpm test`) | 220 passed; 6 isolated-DB cases skipped by default |
+| PostgreSQL integration suite | 6 passed against `adivka_test`: five booking/inventory cases and one refund balance concurrency case |
+| Frontend suite (`pnpm test`) | 10 passed |
+| Backend and frontend typechecks | Passed |
+| Backend and frontend ESLint | Passed |
+| Backend/Nest and frontend/Next production builds | Passed |
+| Prisma client generation and schema validation | Passed |
+| Root Prettier check | Passed |
+| `git diff --check` | Passed after documentation cleanup |
+| `docker compose config --quiet` | Passed |
+| PostgreSQL/Redis containers | Healthy; existing named volumes preserved |
+| Migration status | Eight migrations applied; schema up to date on `adivka_test` only |
 
-The installed `pnpm` wrapper attempted to create a symlink in its sandboxed package store and failed with `EPERM`; workspace checks were therefore run through the already-installed package binaries using the commands behind the workspace scripts. No lockfile was changed.
+The automated payment tests use mocked Razorpay responses and test-only signatures. No live or production Razorpay call was made. External email delivery and authenticated browser E2E were not run.
 
-The current environment has no PostgreSQL or Redis listener, Docker Desktop is stopped, `DATABASE_URL` is unset, and `backend/.env` is absent. Therefore migrations, seed, database concurrency tests, API/worker/frontend runtime checks, and Redis-backed session/queue behavior were not verified. No Playwright/browser E2E runner is configured in the workspace. No GitHub CLI is installed, so a remote CI run was not inspected.
+The PostgreSQL integration run emits a `pg` deprecation warning from `@prisma/adapter-pg` while issuing a transaction query. `--trace-deprecation` localized it to the adapter's `PgTransaction` call path; all integration tests pass, but the specific application query that triggers it remains unisolated.
 
-No live Resend, Twilio, Cloudinary, or Razorpay operation was performed. Provider integrations are not considered externally verified from unit or HTTP mocks.
+## Payment review and refund continuation — 2026-12-17
 
-## Remaining engineering and production blockers
+- Added the admin payment review/refund queue and detail UI, audited provider reconciliation, full/partial refund submission, stable idempotency, provider refund references, signed refund webhooks, manual reconciliation, and guest refund notifications.
+- Applied migration `20261217120000_payment_review_refunds` only to the local `adivka_test` database. Prisma reports eight migrations and an up-to-date schema; the development database was not changed.
+- Added bounded retry handling for serializable refund balance reservations. The full backend suite passed **220 tests** (six guarded integration tests skipped by default); frontend passed **10 tests**. All five booking/inventory integration cases and the refund concurrency case passed when run separately against `adivka_test`.
+- Backend/frontend typecheck, lint, production builds, Prisma validation, repository formatting, and whitespace checks passed. Razorpay remained mocked; no provider payment/refund request was made. Local integration suites report the existing `pg` concurrent-query deprecation warning.
+- Overall status remains partial: staging, authenticated browser E2E, live provider/webhook delivery, guest booking-detail refund history, cancellation/refund policy, tax/fee treatment, payout/settlement and other production readiness remain open. No commit or push was made.
 
-| Area | Status and required input |
-|---|---|
-| Owner-approval booking | Safely disabled. Requires an approved approval deadline, inventory retention, Razorpay authorization/capture/void strategy, expiry and owner rejection outcomes. |
-| Paid cancellation and refunds | Safely disabled. Requires cancellation/partial-refund policy and provider refund/reconciliation behavior. Refund record/API processing is incomplete. |
-| Property-type filtering | SRS requires it, but the approved property/accommodation category vocabulary is missing. Product must define allowed values before schema, owner forms and search filters are added. |
-| Pricing, tax and settlement | A full server-side quote with approved fees/tax is absent. Tax, invoicing, commission taxation and settlement terms require business/legal approval. |
-| PostgreSQL/Redis runtime | Not available in this environment. Start a working Docker/native service, verify `adivka_test`, apply forward migrations only to the intended database, then run both integration tests. No database changes were attempted. |
-| Staging | Smoke command and setup guidance exist, but a hosting provider, region, managed PostgreSQL/Redis, domain and staging credentials have not been selected or provisioned. |
-| External providers | Resend/Twilio, Cloudinary and Razorpay test credentials were not configured. Live delivery/upload/provider behavior remains unverified. Razorpay production keys remain intentionally rejected. |
-| Document-based KYC | **Phase 2 scope**, not a Phase 1 implementation gap. `OwnerVerification.documentReference` is not a document-submission workflow. Validate requirements and retention/access controls before production if KYC is applicable. |
-| Payouts and monitoring/recovery | Phase 2/production readiness dependencies; provider, compliance and operational decisions are unresolved. |
+## Remaining gaps
 
-## Database and Git safety
+- Production readiness is not established: no staging deployment or authenticated browser E2E journey was exercised.
+- Razorpay external webhook delivery and real test-mode checkout were not exercised; Resend delivery is unconfigured. Local tests verify server logic only.
+- Refund execution/cancellation policy, tax/fee treatment, commission commercial terms, payout/settlement, and applicable KYC/legal decisions still need approved business/provider input.
+- Room images, broader rating/distance discovery, and other listed Phase 1 gaps remain outside this workflow implementation.
 
-- Branch: `codex/phase-1-completion`; the configured `origin` remote was left unchanged.
-- No database migration or seed was run because no database URL or service was available. Existing data and Docker volumes were not modified.
-- No push was performed. Commits for this continuation are recorded in Git; the working tree still contains separately preserved user/tool changes that were present before this assignment.
-- See [`phase-1-completion-audit.md`](phase-1-completion-audit.md) and [`implementation-progress.md`](implementation-progress.md) for requirement-level status and chronological evidence.
+## Git and data safety
 
-## Required next steps
-
-1. Provide an approved property-type vocabulary and the owner-approval/cancellation/refund/payment rules.
-2. Start or provision isolated PostgreSQL and Redis, verify the database name is `adivka_test`, then run migration/seed/integration checks without touching `adivka`.
-3. Select and provision a staging target; configure staging-only secrets and run `pnpm staging:smoke` plus authenticated guest/owner/admin acceptance journeys.
-4. Configure provider test credentials and verify email, Cloudinary and Razorpay test-mode flows; keep production payment credentials disabled until separately approved.
-5. Keep KYC documents, payouts and advanced financial operations in Phase 2 until their applicable requirements are validated.
+The worktree remains on `codex/phase-1-completion`, ahead of its upstream by the pre-existing 11 commits. No commit or push was performed. Existing unrelated untracked `.agents/`, `.claude/`, `.windsurf/`, `backend/skills-lock.json`, and root `pnpm` items were preserved. Integration fixtures were removed and touched test inventory was restored; no development database writes, database resets, seeds, or volume deletion occurred.

@@ -155,8 +155,8 @@ Follow `design/technology.md` as the authoritative technology reference. Do not 
 
 - A browser redirect or frontend callback must never independently confirm a booking.
 - Instant confirmation requires server-side payment verification and successful inventory validation.
-- Owner-approval bookings remain `PENDING_OWNER_APPROVAL` until an authorized owner approves within the configured deadline.
-- Rejection, timeout, inventory revalidation failure, and refunds must produce explicit states and auditable events.
+- Owner-approval bookings remain `PENDING_OWNER_APPROVAL` without payment until an authorized owner approves; approval revalidates inventory before payment order creation.
+- Rejection or timeout before payment produces an audited outcome and releases any active hold under the approved inventory policy; no refund is due.
 - Payment and webhook operations must be idempotent.
 - Commission rate, calculation basis, and calculated amount must be snapshotted for each booking.
 
@@ -289,7 +289,7 @@ Payment, inventory, refund, commission, payout, and administrative features requ
 The following items require confirmation before the relevant production functionality is finalized:
 
 - Cancellation and refund policies.
-- Owner approval deadline and payment authorization/capture strategy.
+- Owner approval response deadline and inventory-retention policy.
 - Commission percentage, calculation basis, tax treatment, and settlement.
 - GST, invoicing, owner KYC, and applicable marketplace obligations.
 - Razorpay production approval, webhook configuration, and payment capabilities.

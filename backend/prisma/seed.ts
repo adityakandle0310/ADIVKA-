@@ -57,6 +57,7 @@ async function main(): Promise<void> {
       ownerProfileId: ownerProfile.id,
       createdById: demoUsers.owner.id,
       title: "ADIVKA Development Stay",
+      category: "HOTEL",
       slug: "adivka-development-stay-mumbai",
       description:
         "A clearly labelled local development listing used to exercise search, availability, and booking flows. It is not a real marketplace offer.",
@@ -71,6 +72,7 @@ async function main(): Promise<void> {
     },
     update: {
       ownerProfileId: ownerProfile.id,
+      category: "HOTEL",
       status: "APPROVED",
       bookingMode: "INSTANT",
     },

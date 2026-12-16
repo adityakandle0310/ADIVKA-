@@ -24,6 +24,7 @@ export function SearchResults({
     minPrice: string;
     maxPrice: string;
     amenities: string;
+    category: string;
     sort: string;
     page: number;
   };
@@ -40,6 +41,7 @@ export function SearchResults({
     minPrice: filters.minPrice,
     maxPrice: filters.maxPrice,
     amenities: filters.amenities,
+    category: filters.category,
     sort: filters.sort,
   });
   useEffect(() => {
@@ -79,6 +81,7 @@ export function SearchResults({
           minPrice: filters.minPrice,
           maxPrice: filters.maxPrice,
           amenities: filters.amenities,
+          category: filters.category,
           sort: filters.sort,
         }}
       />

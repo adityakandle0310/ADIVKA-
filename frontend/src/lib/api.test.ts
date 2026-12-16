@@ -21,9 +21,12 @@ describe("API helpers", () => {
         minPrice: "1200",
         maxPrice: "3500",
         amenities: "Wi-Fi, Breakfast",
+        category: "GUEST_HOUSE",
         sort: "price_low",
       }),
-    ).toBe("minPriceMinor=120000&maxPriceMinor=350000&amenities=Wi-Fi%2CBreakfast&sort=price_low");
+    ).toBe(
+      "minPriceMinor=120000&maxPriceMinor=350000&amenities=Wi-Fi%2CBreakfast&category=GUEST_HOUSE&sort=price_low",
+    );
   });
 
   it("formats paise as Indian rupees", () => {

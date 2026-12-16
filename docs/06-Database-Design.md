@@ -123,6 +123,7 @@ Important fields:
 
 - `id` — UUID primary key
 - `name`
+- `category`
 - `email`
 - `normalizedEmail`
 - `phone`
@@ -218,6 +219,7 @@ Requirements:
 - Changes to confirmation mode must not modify existing booking snapshots.
 - Location data must support the planned property search functionality.
 - The property timezone must be available for interpreting check-in, check-out, and booking deadlines.
+- `category` accepts exactly `HOTEL`, `RESORT`, `HOMESTAY`, `GUEST_HOUSE`, `HOSTEL`, `APARTMENT`, or `VILLA`. The forward migration leaves legacy rows null instead of inventing categories.
 
 ### 5.5 Room Types
 
@@ -337,6 +339,8 @@ Important fields:
 - `updatedAt`
 - `confirmedAt`
 - `cancelledAt`
+- `approvalDeadline` (current schema)
+- `paymentDeadline` (current schema)
 
 Requirements:
 
@@ -455,10 +459,13 @@ Important fields:
 - `currency`
 - `refundStatus`
 - `reason`
+- `requestedById`
 - `idempotencyKey`
+- `idempotencyHash`
 - `createdAt`
 - `updatedAt`
-- `completedAt`
+
+The implemented Prisma record also relates to one Booking and one Payment. `idempotencyKey` is unique when present, and the request hash prevents replaying a key with a different amount/reason. Provider receipt uses the persisted refund UUID; `providerRefundId` is unique when present.
 
 Requirements:
 
@@ -466,9 +473,12 @@ Requirements:
 - Provider refund identifiers must be unique where present.
 - Refund processing must be idempotent.
 - Partial and multiple refunds must follow the finalized refund policy.
-- Refund amounts must be validated against the payment and previous completed refunds.
+- Refund amounts must be validated against the verified captured amount and all pending plus completed refunds.
 - Refund events must be auditable.
 - A refund request must not be treated as a completed refund until provider confirmation is verified.
+- Reserve the refundable balance under a Payment row lock and serializable transaction before making the provider request.
+- A provider timeout leaves the refund submitted and its amount reserved for same-key retry/reconciliation.
+- Do not transition Booking status solely because a refund was requested or processed.
 
 ### 7.3 Payment Webhook Events
 
@@ -814,11 +824,11 @@ These are illustrative state names, not a substitute for the authoritative booki
 
 **Owner approval:**
 
-- Keep the booking in `PENDING_OWNER_APPROVAL` until an authorized owner approves it.
-- Enforce the configured approval deadline.
-- Revalidate inventory before confirmation.
-- Handle rejection, timeout, payment failure, and refund outcomes through explicit state transitions and auditable events.
-- Verify the payment authorization/capture approach against the selected Razorpay integration before production.
+- Keep the booking in `PENDING_OWNER_APPROVAL` until an authorized owner approves or rejects it; do not create a payment order or collect payment while awaiting the owner.
+- Hold inventory until the exact two-hour approval deadline; owner actions at or after the deadline fail.
+- On approval, transactionally require the active hold, extend it for 15 minutes, and create the payment record. The Razorpay order is created on the guest's payment action.
+- Record rejection, approval timeout, and payment timeout as explicit audited outcomes and release inventory exactly once. Payment timeout sets the payment and booking to `EXPIRED` unless a provider authorization/capture requires review.
+- Confirm only after server-verified captured payment and inventory validation. Repeated/out-of-order provider events cannot revive an expired hold.
 
 The database must preserve the confirmation mode used at booking creation, regardless of later property-setting changes.
 
@@ -855,14 +865,12 @@ The following decisions must be finalized before the corresponding production im
 1. Room allocation semantics: individual room assignment versus room-type quantity.
 2. Property timezone handling and booking deadline interpretation.
 3. Multi-room booking and mixed-rate-plan behavior.
-4. Temporary inventory hold duration and release policy.
-5. Owner approval deadline and payment authorization/capture strategy.
-6. Cancellation, partial refund, and full refund rules.
-7. Commission calculation basis, percentage, taxes, and settlement timing.
-8. GST, invoice, owner KYC, payout, and applicable marketplace obligations in India.
-9. Financial record and verification-document retention periods.
-10. Search and reporting query requirements.
-11. Final review eligibility and coupon usage policies.
+4. Cancellation, partial refund, and full refund rules.
+5. Commission calculation basis, percentage, taxes, and settlement timing.
+6. GST, invoice, owner KYC, payout, and applicable marketplace obligations in India.
+7. Financial record and verification-document retention periods.
+8. Search and reporting query requirements.
+9. Final review eligibility and coupon usage policies.
 
 Do not invent or hard-code these business decisions in the schema before they are approved.
 

@@ -168,14 +168,16 @@ These are mandatory business rules.
 4. A browser redirect or frontend callback must never independently confirm a booking.
 5. Payment must be verified through the payment provider's server-side verification and webhook mechanisms.
 6. In instant-booking mode, the booking becomes `CONFIRMED` only after verified payment and successful inventory validation.
-7. In owner-approval mode, a successfully paid booking remains `PENDING_OWNER_APPROVAL` until an authorized owner approves it.
-8. Owner approval requires inventory revalidation before confirmation.
+7. In owner-approval mode, inventory is held while the booking remains `PENDING_OWNER_APPROVAL` for up to two hours; only the property owner or an administrator can decide.
+8. Approval extends the hold for a 15-minute payment window. Payment is collected only after approval, and the booking is confirmed after server-side capture verification and inventory validation.
 9. Rejection, timeout, or inventory loss must trigger the configured refund or payment-void process.
 10. Booking, payment, and refund must maintain separate state machines.
 11. Payment processing and webhook handling must be idempotent.
 12. Commission terms must be snapshotted at booking time so historical records are not changed by future commission updates.
 13. Owner and administrator actions must be authorized and auditable.
 14. Payment authorization/capture behavior for owner-approved bookings must be validated with Razorpay and applicable legal requirements before production.
+
+Owner-approval timing is fixed at two hours for the owner decision and 15 minutes for guest payment after approval. Approved property categories are Hotel, Resort, Homestay, Guest House, Hostel, Apartment, and Villa.
 
 ## 7. Architecture and Module Organization
 
@@ -279,11 +281,9 @@ Numeric targets should be established after collecting pilot baseline data.
 
 The following decisions must be finalized before relevant production functionality is enabled:
 
-- Launch geography and initial property categories.
 - Commission percentage and calculation basis.
 - Cancellation and refund policy.
 - Owner payout and settlement process.
-- Owner-approval deadline.
 - Payment authorization/capture strategy.
 - GST, invoicing, KYC, and marketplace compliance.
 - Payment provider production approval.

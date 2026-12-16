@@ -30,6 +30,16 @@ enum PropertyStatus {
   SUSPENDED
 }
 
+enum PropertyCategory {
+  HOTEL
+  RESORT
+  HOMESTAY
+  GUEST_HOUSE
+  HOSTEL
+  APARTMENT
+  VILLA
+}
+
 enum BookingMode {
   INSTANT
   OWNER_APPROVAL
@@ -68,6 +78,7 @@ enum PaymentStatus {
   AUTHORIZED
   CAPTURED
   FAILED
+  EXPIRED
   REFUND_PENDING
   PARTIALLY_REFUNDED
   REFUNDED
@@ -192,6 +203,7 @@ model Property {
   ownerProfileId String       @db.Uuid
   createdById   String        @db.Uuid
   title         String
+  category      PropertyCategory?
   slug          String        @unique
   description   String        @db.Text
   address       String
@@ -219,6 +231,7 @@ model Property {
   bookings      Booking[]
 
   @@index([status, city])
+  @@index([status, category])
   @@index([ownerProfileId, status])
   @@map("properties")
 }
@@ -331,6 +344,7 @@ model Booking {
   totalMinor              BigInt
   policySnapshot          Json?           @map("policy_snapshot")
   approvalDeadline        DateTime?      @db.Timestamptz(3)
+  paymentDeadline         DateTime?      @db.Timestamptz(3)
   idempotencyKey          String
   createdAt               DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt               DateTime       @updatedAt @db.Timestamptz(3)
@@ -346,6 +360,7 @@ model Booking {
   @@unique([guestId, idempotencyKey])
   @@index([guestId, createdAt])
   @@index([propertyId, status, checkIn])
+  @@index([status, approvalDeadline])
   @@map("bookings")
 }
 
@@ -447,6 +462,8 @@ model Refund {
   bookingId         String       @db.Uuid
   paymentId         String       @db.Uuid
   providerRefundId  String?      @unique
+  idempotencyKey    String?      @unique
+  idempotencyHash   String?
   amountMinor       BigInt
   currency          String       @default("INR") @db.VarChar(3)
   status            RefundStatus @default(PENDING_REVIEW)
@@ -512,19 +529,23 @@ model Favourite {
 }
 
 model Notification {
-  id             String                   @id @default(uuid()) @db.Uuid
-  recipientId    String                   @db.Uuid
-  type           String
-  payload        Json
-  idempotencyKey String?                  @unique(map: "notifications_idempotency_key_key") @map("idempotency_key")
-  deliveryStatus NotificationDeliveryStatus @default(PENDING) @map("delivery_status")
-  attempts       Int                      @default(0)
-  processingAt   DateTime?                @map("processing_at") @db.Timestamptz(3)
-  deliveredAt    DateTime?                @map("delivered_at") @db.Timestamptz(3)
-  failureCode    String?                  @map("failure_code")
-  readAt         DateTime?                @db.Timestamptz(3)
-  createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
-  recipient      User                     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  id                  String                   @id @default(uuid()) @db.Uuid
+  recipientId         String                   @db.Uuid
+  type                String
+  payload             Json
+  idempotencyKey      String?                  @unique(map: "notifications_idempotency_key_key") @map("idempotency_key")
+  deliveryStatus      NotificationDeliveryStatus @default(PENDING) @map("delivery_status")
+  attempts            Int                      @default(0)
+  processingAt        DateTime?                @map("processing_at") @db.Timestamptz(3)
+  processingToken     String?                  @map("processing_token") @db.Uuid
+  recoveryCount       Int                      @default(0) @map("recovery_count")
+  lastRecoveredAt     DateTime?                @map("last_recovered_at") @db.Timestamptz(3)
+  emailFirstAttemptAt DateTime?                @map("email_first_attempt_at") @db.Timestamptz(3)
+  deliveredAt         DateTime?                @map("delivered_at") @db.Timestamptz(3)
+  failureCode         String?                  @map("failure_code")
+  readAt              DateTime?                @db.Timestamptz(3)
+  createdAt           DateTime                 @default(now()) @db.Timestamptz(3)
+  recipient           User                     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@index([recipientId, createdAt])
   @@index([deliveryStatus, createdAt], map: "notifications_delivery_status_created_at_idx")

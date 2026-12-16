@@ -51,6 +51,18 @@ export class BookingsController {
     return this.bookings.ownerBookings(actor);
   }
 
+  @Post(":id/approve")
+  @RequireRoles(UserRole.OWNER, UserRole.ADMIN)
+  approveOwnerRequest(@CurrentActor() actor: AuthenticatedActor, @Param("id") id: string) {
+    return this.bookings.approveOwnerRequest(actor, id);
+  }
+
+  @Post(":id/reject")
+  @RequireRoles(UserRole.OWNER, UserRole.ADMIN)
+  rejectOwnerRequest(@CurrentActor() actor: AuthenticatedActor, @Param("id") id: string) {
+    return this.bookings.rejectOwnerRequest(actor, id);
+  }
+
   @Get(":id")
   @RequireRoles(UserRole.GUEST)
   getMine(@CurrentActor() actor: AuthenticatedActor, @Param("id") id: string) {

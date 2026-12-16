@@ -10,20 +10,29 @@ export class EmailDeliveryService {
     return Boolean(this.client && env.EMAIL_FROM);
   }
 
-  async send(to: string, subject: string, text: string, idempotencyKey?: string): Promise<void> {
+  async send(
+    to: string,
+    subject: string,
+    text: string,
+    idempotencyKey?: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
     if (!this.client || !env.EMAIL_FROM) {
       throw new ServiceUnavailableException("Transactional email delivery is not configured.");
     }
 
-    const { error } = await this.client.emails.send(
+    const { data, error } = await this.client.emails.send(
       {
         from: env.EMAIL_FROM,
         to,
         subject,
         text,
       },
-      idempotencyKey ? { idempotencyKey } : undefined,
+      idempotencyKey || signal
+        ? { ...(idempotencyKey ? { idempotencyKey } : {}), ...(signal ? { signal } : {}) }
+        : undefined,
     );
-    if (error) throw new ServiceUnavailableException("Transactional email delivery failed.");
+    if (error || !data?.id)
+      throw new ServiceUnavailableException("Transactional email delivery failed.");
   }
 }

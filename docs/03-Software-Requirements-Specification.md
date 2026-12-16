@@ -108,7 +108,7 @@ Where enabled, these users receive limited operational permissions according to 
 ### 4.2 Guest Discovery
 
 - **FR-SEARCH-01:** Guests must be able to search by destination, check-in date, check-out date, and guest/room counts.
-- **FR-SEARCH-02:** Guests must be able to filter by price, rating, amenities, property type, and relevant policies.
+- **FR-SEARCH-02:** Guests must be able to filter by price, approved property category, amenities, and relevant policies. Supported categories are Hotel, Resort, Homestay, Guest House, Hostel, Apartment, and Villa.
 - **FR-SEARCH-03:** Guests must be able to sort by relevance, price, rating, and distance where location data supports it.
 - **FR-SEARCH-04:** The system must validate date order, occupancy limits, and destination input.
 - **FR-SEARCH-05:** The backend must revalidate price and inventory before creating a booking.
@@ -176,13 +176,13 @@ Where enabled, these users receive limited operational permissions according to 
 
 **Owner-approval mode**
 
-- **FR-CONFIRM-04:** After successful payment verification, an owner-approval booking must enter `PENDING_OWNER_APPROVAL`.
-- **FR-CONFIRM-05:** The booking must remain pending until an authorized owner approves it within the configured deadline.
-- **FR-CONFIRM-06:** An authorized owner approval must trigger inventory revalidation before confirmation.
-- **FR-CONFIRM-07:** The booking may become `CONFIRMED` only after successful owner approval and inventory revalidation.
-- **FR-CONFIRM-08:** Owner rejection, deadline expiry, or failed inventory revalidation must trigger the configured refund, void, or compensation workflow.
+- **FR-CONFIRM-04:** An owner-approval booking must enter `PENDING_OWNER_APPROVAL` before any payment order is created or payment is collected.
+- **FR-CONFIRM-05:** The owner must approve or reject within exactly two hours; the backend holds the required inventory during this period.
+- **FR-CONFIRM-06:** Approval requires the active hold, extends it to a 15-minute guest payment deadline, and creates the payment record transactionally.
+- **FR-CONFIRM-07:** The booking may become `CONFIRMED` only after server-side verification of captured payment and validation of all held inventory.
+- **FR-CONFIRM-08:** Owner rejection or two-hour timeout closes the request and releases the active hold. Payment timeout at 15 minutes expires the booking/payment and releases the hold exactly once. Late provider payment events must be routed to review.
 - **FR-CONFIRM-09:** Approval, rejection, and timeout operations must be safe against duplicate or concurrent execution.
-- **FR-CONFIRM-10:** The owner-approval payment authorization and capture sequence must follow the provider-supported strategy approved for production. The system must not assume unsupported delayed-capture behavior.
+- **FR-CONFIRM-10:** After owner approval, a server-side Razorpay order is created when the guest starts checkout. The booking remains unconfirmed until payment verification succeeds.
 
 ### 4.8 Commission and Revenue Management
 

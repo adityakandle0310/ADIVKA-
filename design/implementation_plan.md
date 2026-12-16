@@ -159,12 +159,12 @@ All financial values must use integer minor units, with explicit currency. Times
 - [ ] Implement server-side price calculation.
 - [ ] Implement transaction-safe inventory holds.
 - [ ] Implement hold expiration.
-- [ ] Implement booking state machine.
-- [ ] Implement instant-confirmation mode.
-- [ ] Implement owner-approval mode.
-- [ ] Implement inventory revalidation before confirmation.
-- [ ] Implement booking history and status visibility.
-- [ ] Record important booking state transitions.
+- [x] Implement booking state machine.
+- [x] Implement instant-confirmation mode.
+- [x] Implement owner-approval mode with a two-hour hold and 15-minute payment window.
+- [x] Validate inventory holds before approval and again before confirmation.
+- [x] Implement booking history and status visibility.
+- [x] Record important booking state transitions.
 
 Mandatory booking sequence:
 
@@ -182,15 +182,12 @@ Mandatory booking sequence:
 **Owner-approval mode**
 
 1. Guest selects property, room, dates and guests.
-2. Backend validates availability and pricing.
-3. Backend creates an expiring inventory hold.
-4. Backend creates a Razorpay order.
-5. Guest completes payment.
-6. Backend verifies payment.
-7. Booking becomes `PENDING_OWNER_APPROVAL`.
-8. Authorized owner approves or rejects within the configured deadline.
-9. On approval, backend revalidates inventory before confirmation.
-10. Rejection, timeout or inventory loss triggers the configured refund/void workflow.
+2. Backend validates the request and records it as `PENDING_OWNER_APPROVAL` without creating a payment order or collecting payment.
+3. The property's owner or an administrator approves or rejects within exactly two hours while the inventory hold is active.
+4. On approval, backend transactionally extends the hold by 15 minutes, creates a payment record, and notifies the guest; the Razorpay order is created when the guest starts payment.
+5. Booking becomes `CONFIRMED` only after server-side verification of captured payment and inventory validation.
+6. Rejection or two-hour timeout releases the hold. Payment timeout expires the booking/payment and releases the hold exactly once.
+7. Late authorizations/captures and inventory mismatches route to payment review and cannot confirm the booking.
 
 The authorization/capture strategy for owner-approved bookings must be validated with Razorpay and applicable legal requirements. Do not assume unsupported payment-provider behavior.
 
@@ -251,11 +248,11 @@ The authorization/capture strategy for owner-approved bookings must be validated
 - [ ] Guest can discover and book a published property.
 - [ ] Owner can manage properties, rooms and inventory.
 - [ ] Admin can verify and publish properties.
-- [ ] Both booking modes work correctly.
-- [ ] Payment is verified server-side.
-- [ ] Owner-approval bookings remain pending until approval.
-- [ ] Inventory concurrency tests prevent overselling.
-- [ ] Duplicate webhooks do not duplicate financial operations.
+- [x] Both booking modes work correctly in automated service and PostgreSQL inventory tests.
+- [x] Payment is verified server-side before confirmation.
+- [x] Owner-approval bookings remain pending until approval or timeout.
+- [x] Inventory concurrency tests prevent overselling in both modes.
+- [x] Duplicate and out-of-order webhooks do not duplicate confirmation or revive expired bookings.
 - [ ] Commission snapshots are stored correctly.
 - [ ] Wishlist and support workflows function.
 - [ ] Unauthorized resource access is rejected.
@@ -399,7 +396,7 @@ Testing must begin during Phase 1 and continue throughout development. Phase 3 c
 - [ ] Test refund calculations and states.
 - [ ] Test commission calculations.
 - [ ] Test authorization policies.
-- [ ] Test owner-approval deadlines.
+- [x] Test exact owner-approval and payment deadlines, retries, idempotency, and stale worker candidates.
 - [ ] Test notification and job logic.
 
 ### 4.2 Integration Testing
@@ -417,10 +414,9 @@ Testing must begin during Phase 1 and continue throughout development. Phase 3 c
 ### 4.3 Booking and Payment Scenario Testing
 
 - [ ] Successful instant booking.
-- [ ] Successful owner-approval booking.
-- [ ] Owner approves booking.
-- [ ] Owner rejects booking.
-- [ ] Owner approval deadline expires.
+- [x] Owner request is held and transitions to payment pending after approval.
+- [x] Owner rejects booking and inventory is released once.
+- [x] Two-hour approval and 15-minute payment expiries release inventory idempotently.
 - [ ] Inventory becomes unavailable before approval.
 - [ ] Payment succeeds after inventory hold expires.
 - [ ] Payment fails.
@@ -654,7 +650,6 @@ Financial, booking, verification and administrative features require additional 
 - [ ] Confirm initial launch geography.
 - [ ] Confirm property categories.
 - [ ] Confirm booking hold duration.
-- [ ] Confirm owner-approval deadline.
 - [ ] Confirm payment authorization/capture strategy with Razorpay.
 - [ ] Confirm cancellation and refund rules.
 - [ ] Confirm commission percentage and calculation basis.

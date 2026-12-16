@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { apiErrorMessage, apiFetch } from "@/lib/api";
 import { useIdentity } from "@/lib/identity";
+import { notificationText } from "@/lib/notification-text";
 
 interface Notification {
   id: string;
@@ -11,27 +12,6 @@ interface Notification {
   payload: Record<string, unknown>;
   readAt: string | null;
   createdAt: string;
-}
-
-function notificationText(notification: Notification): string {
-  const reference =
-    typeof notification.payload.reference === "string" ? notification.payload.reference : "";
-  const property =
-    typeof notification.payload.propertyTitle === "string"
-      ? notification.payload.propertyTitle
-      : "your stay";
-  switch (notification.type) {
-    case "BOOKING_CREATED":
-      return `Checkout started for ${property}. The booking is waiting for payment (${reference}).`;
-    case "BOOKING_CONFIRMED":
-      return `Your booking at ${property} is confirmed (${reference}).`;
-    case "BOOKING_CANCELLED":
-      return `The unpaid booking at ${property} was cancelled (${reference}).`;
-    case "BOOKING_EXPIRED":
-      return `The temporary hold for ${property} expired before payment was confirmed (${reference}).`;
-    default:
-      return "There is an update to your ADIVKA account.";
-  }
 }
 
 export default function NotificationsPage() {

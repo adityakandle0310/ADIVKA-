@@ -118,6 +118,7 @@ export function buildSearchQuery(values: {
   minPrice?: string;
   maxPrice?: string;
   amenities?: string;
+  category?: string;
   sort?: string;
 }): string {
   const params = new URLSearchParams();
@@ -137,6 +138,7 @@ export function buildSearchQuery(values: {
     .map((amenity) => amenity.trim())
     .filter(Boolean);
   if (amenities?.length) params.set("amenities", amenities.join(","));
+  if (values.category) params.set("category", values.category);
   if (values.sort && values.sort !== "recommended") params.set("sort", values.sort);
   return params.toString();
 }
@@ -148,6 +150,7 @@ export interface PropertySummary {
   description: string;
   city: string;
   state: string;
+  category: string | null;
   amenities: string[];
   bookingMode: "INSTANT" | "OWNER_APPROVAL";
   coverImage: string | null;

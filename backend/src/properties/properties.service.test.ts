@@ -69,7 +69,8 @@ describe("PropertiesService owner management", () => {
     await expect(service.submit(owner, "property-1")).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("keeps owner-approval listings from being published without the approved payment lifecycle", async () => {
+  it("allows an owner-approval listing to be published with valid policies and rooms", async () => {
+    const published = { id: "property-1", status: "PENDING_REVIEW" };
     const prisma = {
       property: {
         findFirst: vi.fn().mockResolvedValue({
@@ -78,13 +79,30 @@ describe("PropertiesService owner management", () => {
           bookingMode: "OWNER_APPROVAL",
           status: "DRAFT",
         }),
+        update: vi.fn().mockResolvedValue(published),
       },
-      ownerProfile: { findUnique: vi.fn() },
+      ownerProfile: { findUnique: vi.fn().mockResolvedValue({ verificationStatus: "APPROVED" }) },
+      roomType: { count: vi.fn().mockResolvedValue(1) },
+      propertyPolicy: {
+        findUnique: vi.fn().mockResolvedValue({
+          checkInFrom: "14:00",
+          checkInUntil: "23:00",
+          checkOutBy: "11:00",
+          cancellationRules: [{ hoursBeforeCheckIn: 24, refundBasisPoints: 5000 }],
+        }),
+      },
     };
-    const service = new PropertiesService(prisma as never, {} as never, {} as never);
+    const audit = { record: vi.fn().mockResolvedValue(undefined) };
+    const service = new PropertiesService(prisma as never, audit as never, {} as never);
 
-    await expect(service.submit(owner, "property-1")).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.ownerProfile.findUnique).not.toHaveBeenCalled();
+    await expect(service.submit(owner, "property-1")).resolves.toEqual(published);
+    expect(prisma.property.update).toHaveBeenCalledWith({
+      where: { id: "property-1" },
+      data: { status: "PENDING_REVIEW", reviewNote: null, reviewedById: null, reviewedAt: null },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "property.submitted", resourceId: "property-1" }),
+    );
   });
 
   it("reorders only the complete set of images owned by the property", async () => {

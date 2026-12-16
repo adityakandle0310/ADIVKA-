@@ -177,10 +177,11 @@ Requirements:
 
 **Owner approval:**
 
-- Keep the booking in `PENDING_OWNER_APPROVAL` until an authorized owner approves it.
-- Enforce the configured approval deadline.
-- Revalidate inventory before confirmation.
-- Handle rejection, timeout, payment failure, and refund outcomes through explicit backend state transitions.
+- Keep the booking in `PENDING_OWNER_APPROVAL` until an authorized owner approves or rejects it; payment order creation and collection occur only after approval.
+- Enforce the approved response deadline once defined.
+- After approval, revalidate inventory before creating a payment order; confirm only after server-side payment verification and inventory validation.
+- Record rejection and timeout before payment as explicit audited outcomes; release any active hold under the approved inventory policy. No refund is due.
+- The response deadline and inventory-retention policy remain unresolved business decisions and block implementation of this mode.
 
 The confirmation mode and applicable booking terms must be preserved in the booking snapshot.
 
@@ -448,3 +449,14 @@ The security baseline is ready for implementation when:
 - India-specific legal and compliance obligations are reviewed before production.
 
 **Final security principle:** ADIVKA must enforce security at the backend, database, provider-integration, and infrastructure layers. Frontend controls improve usability but never replace server-side authorization, payment verification, or transactional booking integrity.
+
+## 13. Admin payment review and refund controls
+
+- Every admin payment/refund route requires `AuthenticationGuard`, `RolesGuard`, `@RequireRoles(ADMIN)`, and a server-derived `@CurrentActor`; guest, owner, support and anonymous callers are denied.
+- Request bodies are Zod-validated. Admin review and refund actions require a non-empty reason; refund submission also requires an `Idempotency-Key`.
+- A review action fetches the payment from Razorpay and verifies its provider payment/order IDs, captured state, amount and currency. Booking confirmation still passes through the existing conditional inventory updates and active-hold/deadline checks.
+- Refund balances are reserved while the database locks the Payment row. The reservation includes pending and processed refunds, preventing concurrent requests from exceeding verified captured funds.
+- Outbound refund requests use a stable provider idempotency key and receipt derived from the persisted refund identity. A timeout does not release the reservation or start a new refund. Reconciliation looks up the same provider refund.
+- Only an authenticated provider fetch or a signature-verified `refund.processed` webhook marks a refund processed. Refund webhooks use the existing raw-body HMAC check and unique provider event IDs; IDs, amount, currency and payment association are checked before state changes.
+- Audit records retain actor, reason, payment/refund references and transitions. Provider secrets are not sent to the browser or written into audit metadata.
+- Automated verification uses mocked Razorpay responses and test-only signatures. Production payment activation and live-money refund operations remain disabled pending separate provider and operational readiness review.

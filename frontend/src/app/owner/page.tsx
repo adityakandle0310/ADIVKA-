@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch, formatINR } from "@/lib/api";
 import { useIdentity } from "@/lib/identity";
+import { PROPERTY_CATEGORY_OPTIONS, type PropertyCategory } from "@/lib/property-categories";
+import { BookingCountdown } from "@/components/booking-countdown";
 
 interface OwnerProfile {
   id: string;
@@ -51,6 +53,7 @@ interface OwnerProperty {
   address: string;
   city: string;
   state: string;
+  category: PropertyCategory | null;
   postalCode: string | null;
   amenities: string[];
   bookingMode: "INSTANT" | "OWNER_APPROVAL";
@@ -64,6 +67,10 @@ interface OwnerBooking {
   id: string;
   reference: string;
   status: string;
+  mode: "INSTANT" | "OWNER_APPROVAL";
+  approvalDeadline: string | null;
+  paymentDeadline: string | null;
+  holdExpiresAt: string | null;
   checkIn: string;
   checkOut: string;
   guestCount: number;
@@ -83,6 +90,7 @@ export default function OwnerPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [bookingActionId, setBookingActionId] = useState<string | null>(null);
 
   async function refresh() {
     if (identity?.role !== "OWNER") return;
@@ -128,10 +136,43 @@ export default function OwnerPage() {
           setLoading(false);
         }
       });
+    const timer = window.setInterval(() => {
+      void apiFetch<OwnerBooking[]>("/bookings/owner")
+        .then((reservations) => {
+          if (active) setBookings(reservations);
+        })
+        .catch(() => undefined);
+    }, 15_000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [identity?.id, identity?.role]);
+
+  async function decideBooking(id: string, decision: "approve" | "reject") {
+    if (bookingActionId) return;
+    setBookingActionId(id);
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/bookings/${encodeURIComponent(id)}/${decision}`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setNotice(
+        decision === "approve"
+          ? "Request approved. The guest now has 15 minutes to complete payment."
+          : "Request rejected. Its inventory reservation was released.",
+      );
+      await refresh();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "The booking decision could not be saved.",
+      );
+    } finally {
+      setBookingActionId(null);
+    }
+  }
 
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,9 +209,10 @@ export default function OwnerPage() {
           address: form.get("address"),
           city: form.get("city"),
           state: form.get("state"),
+          category: form.get("category"),
           postalCode: form.get("postalCode") || undefined,
           amenities,
-          bookingMode: "INSTANT",
+          bookingMode: form.get("bookingMode"),
         }),
       });
       formElement.reset();
@@ -520,6 +562,31 @@ export default function OwnerPage() {
       <form className="form-card" onSubmit={createProperty}>
         <div className="form-grid">
           <div className="form-field">
+            <label htmlFor="new-property-category">Property type</label>
+            <select id="new-property-category" name="category" defaultValue="" required>
+              <option value="" disabled>
+                Choose a type
+              </option>
+              {PROPERTY_CATEGORY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="new-property-booking-mode">Booking confirmation</label>
+            <select
+              id="new-property-booking-mode"
+              name="bookingMode"
+              defaultValue="INSTANT"
+              required
+            >
+              <option value="INSTANT">Instant confirmation</option>
+              <option value="OWNER_APPROVAL">Owner approval first</option>
+            </select>
+          </div>
+          <div className="form-field">
             <label>Property name</label>
             <input name="title" minLength={3} maxLength={120} required />
           </div>
@@ -569,6 +636,7 @@ export default function OwnerPage() {
                 <th>Status</th>
                 <th>Payment</th>
                 <th>Amount</th>
+                <th>Owner decision</th>
               </tr>
             </thead>
             <tbody>
@@ -582,6 +650,43 @@ export default function OwnerPage() {
                   <td>{booking.status.toLowerCase().replaceAll("_", " ")}</td>
                   <td>{booking.paymentStatus?.toLowerCase() ?? "—"}</td>
                   <td>{formatINR(booking.totalMinor)}</td>
+                  <td>
+                    {booking.mode === "OWNER_APPROVAL" &&
+                    booking.status === "PENDING_OWNER_APPROVAL" ? (
+                      <div className="owner-booking-actions">
+                        <BookingCountdown deadline={booking.approvalDeadline} />
+                        <div className="button-row">
+                          <button
+                            className="button button-primary button-small"
+                            type="button"
+                            disabled={bookingActionId !== null}
+                            onClick={() => void decideBooking(booking.id, "approve")}
+                          >
+                            {bookingActionId === booking.id ? "Saving…" : "Approve"}
+                          </button>
+                          <button
+                            className="button button-outline button-small"
+                            type="button"
+                            disabled={bookingActionId !== null}
+                            onClick={() => void decideBooking(booking.id, "reject")}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    ) : booking.mode === "OWNER_APPROVAL" &&
+                      booking.status === "PAYMENT_PENDING" ? (
+                      <div>
+                        Guest payment due <BookingCountdown deadline={booking.paymentDeadline} />
+                      </div>
+                    ) : booking.mode === "OWNER_APPROVAL" && booking.status === "REJECTED" ? (
+                      "Request rejected"
+                    ) : booking.mode === "OWNER_APPROVAL" && booking.status === "EXPIRED" ? (
+                      "Request expired; inventory released"
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -593,8 +698,8 @@ export default function OwnerPage() {
         </div>
       )}
       <p className="inline-note">
-        Payout information, booking approval actions, and owner financial reporting are not enabled
-        pending verified marketplace, cancellation, tax, and payout policies.
+        Payout and owner financial reporting remain unavailable pending verified marketplace,
+        cancellation, tax, and payout policies.
       </p>
     </section>
   );
@@ -719,6 +824,7 @@ function PropertyEditForm({
                   address: form.get("address"),
                   city: form.get("city"),
                   state: form.get("state"),
+                  category: form.get("category"),
                   postalCode: form.get("postalCode") || undefined,
                   amenities: String(form.get("amenities") ?? "")
                     .split(",")
@@ -767,6 +873,19 @@ function PropertyEditForm({
             />
           </div>
           <div className="form-field">
+            <label>Property type</label>
+            <select name="category" defaultValue={property.category ?? ""} required>
+              <option value="" disabled>
+                Choose a type
+              </option>
+              {PROPERTY_CATEGORY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
             <label>Postal code</label>
             <input name="postalCode" defaultValue={property.postalCode ?? ""} maxLength={20} />
           </div>
@@ -798,13 +917,10 @@ function PropertyEditForm({
             <label>Booking mode</label>
             <select name="bookingMode" defaultValue={property.bookingMode}>
               <option value="INSTANT">Instant booking</option>
-              <option value="OWNER_APPROVAL" disabled>
-                Owner approval (blocked pending payment policy)
-              </option>
+              <option value="OWNER_APPROVAL">Owner approval first</option>
             </select>
             <small>
-              Owner approval checkout remains blocked pending the agreed authorization and refund
-              flow.
+              Owner requests reserve rooms for two hours; approved guests have 15 minutes to pay.
             </small>
           </div>
           <div className="form-field full">

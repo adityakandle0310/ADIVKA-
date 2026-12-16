@@ -2,7 +2,9 @@
 
 ## Current branch
 
-`codex/phase-1-completion` (based on `c67a487`, the inspected `main` commit at task start).
+`codex/phase-1-completion` (current HEAD `e536365`; based on the inspected `main` commit `c67a487`).
+
+**Current status (2026-12-16):** the two-hour owner-approval/15-minute payment workflow and the seven approved property categories are implemented and locally verified. This supersedes the earlier dated entries below that describe those decisions as unresolved. Overall Phase 1 remains partial; see the current [completion report](phase-1-completion-report.md).
 
 ## Recorded milestones
 
@@ -13,7 +15,7 @@
 
 - Pinned pnpm workspace with the existing `frontend/` and `backend/` folders, environment examples, local PostgreSQL 16 and Redis 7 Compose services, and GitHub Actions quality checks.
 - NestJS API foundation with environment validation, API prefix, Swagger, CORS, Helmet, throttling, structured request logs, consistent exception handling, Prisma integration, and liveness/readiness endpoints.
-- Provider-neutral development identity loading, database-backed roles, guest/owner/admin/support guards, ownership checks, and audit records. Production authentication remains unavailable until a provider is approved.
+- Provider-neutral development identity loading, database-backed roles, guest/owner/admin/support guards, ownership checks, and audit records. Email/password auth uses `express-session` with Redis-backed sessions, CSRF protection and revocation; live provider delivery and deployed session verification remain outstanding.
 - Prisma domain schema and generated initial PostgreSQL migration for users/owners, properties/images, rooms, daily inventory, holds, bookings/history, payments/webhook events, refunds, commission snapshots, favourites, notifications, support, and audit records.
 - Local-only seed identities, a clearly labeled sample property/room, inventory, and zero-rate demo commission rule.
 - Property search/detail and owner property, room, inventory, submission, admin review, and server-side image upload APIs. Image uploads enforce property ownership, JPEG/PNG/WebP signatures, an 8 MB maximum, and a 20 image limit; Cloudinary credentials remain optional.
@@ -62,7 +64,7 @@
 - Added property image ordering and authorized Cloudinary deletion. External media operations remain unverified without Cloudinary credentials.
 - Added tests for profile updates, cross-owner room/image access, safe deactivation, listing prerequisites, and policy validation. Latest backend tests: 60 passed and one PostgreSQL integration test skipped; frontend: 6 passed. Type checks, lint, format, Prisma validation, and backend/frontend builds passed for the implementation.
 - Added forward-only migration `20261213160000_owner_profiles_rooms_policies`. It has not been executed because PostgreSQL is stopped locally.
-- Owner-approval listings remain unpublished pending approved payment authorization and refund rules. Tax and fee calculations remain blocked pending explicit approved rates and treatment.
+- Owner-approval listings remain unpublished pending an approved response deadline and inventory-retention policy. The selected sequence is payment only after owner approval. Tax and fee calculations remain blocked pending explicit approved rates and treatment.
 
 ## Booking notifications continuation — 2026-12-13
 
@@ -84,4 +86,50 @@
 
 ## Remaining gates
 
-Keep owner-approval bookings, paid cancellation/refunds and related notifications disabled until payment authorization/capture, inventory retention, deadlines, refund handling and cancellation policies are approved. Resolve the property-type vocabulary. Select/provision staging infrastructure and configure provider credentials before live session, email/SMS, Cloudinary, Razorpay-test, worker, migration and end-to-end checks. KYC document workflow and payouts remain Phase 2/production dependencies, not inferred Phase 1 implementation.
+Keep owner-approval bookings disabled until the owner response deadline and inventory-retention policy are approved. Paid cancellation/refunds remain gated on policy and provider behavior. Resolve the property-type vocabulary. Provision staging and complete external provider and authenticated end-to-end checks. KYC document workflow and payouts remain Phase 2/production dependencies, not inferred Phase 1 implementation.
+
+## 2026-12-16 continuation
+
+- Continued on the existing `codex/phase-1-completion` branch; did not regenerate the project, commit, or push. Preserved the existing unrelated untracked `.agents/`, `.claude/`, `.windsurf/`, `backend/skills-lock.json`, and root `pnpm` items.
+- Started the existing PostgreSQL 16 and Redis 7 Compose services; both report healthy. PostgreSQL is accepting connections and Redis responds to `PING`.
+- Verified the existing `adivka_test` database was isolated, already had six migrations and a labeled seed, then ran both PostgreSQL inventory concurrency tests. Post-test checks found zero leftover test bookings and active holds. No migration/seed/reset was run and no write was made to `adivka`.
+- API liveness and readiness returned HTTP 200 with the API connected only to `adivka_test`; readiness confirmed database and Redis health. Read-only dev-database lookup verified the supplied booking reference and its payment/booking state.
+- Added notification dispatcher/delivery tests and retry recovery for pending notifications, safer worker failure logging, idempotent guest notification for provider-verified payment failure, and explicit frontend text for that notification. Added tests for these paths.
+- Latest automated verification: backend **182 passed, 0 skipped** across 23 files, including both PostgreSQL integration tests; frontend **8 passed** across 3 files. Backend/frontend lint, typecheck and production builds, Prisma validation, configured Prettier check, `git diff --check`, and Docker Compose configuration pass. API local health probes pass.
+- Razorpay test-mode credentials are present in `backend/.env`; their values were not displayed and no provider API call was made. Resend/email sender, Cloudinary and Maps configuration are absent. No real provider delivery/upload, staging deployment, or browser E2E journey was exercised.
+- Recorded the user's payment sequence decision across the business/workflow documentation: owner approval, inventory revalidation, then order creation and payment. The owner response deadline and whether inventory stays reserved during owner review remain unresolved, so the owner-approval implementation is still blocked. The supported property-type vocabulary is also unresolved.
+- A PostgreSQL adapter deprecation warning appeared during integration tests (`pg` reports a query while the client is already executing one); the tests passed. This warning remains to be traced to the adapter/runtime call path.
+- Current work remains uncommitted per the latest execution instruction. The branch has pre-existing commits ahead of origin; no push was made.
+
+## Owner-approval and category implementation — 2026-12-16
+
+- Implemented owner-approval booking with an exact two-hour response period and active inventory reservation. Approval creates the payment record and a 15-minute guest payment window; reject/timeout releases inventory. Payment expiry releases the hold and expires booking/payment. Verified capture is required to confirm; late authorizations/captures route to review.
+- Added owner/admin approve and reject endpoints, owner dashboard actions, guest countdown/status/payment UI, idempotent lifecycle notifications, and worker-side deadline processing using PostgreSQL state as authority.
+- Added the approved category enum and nullable legacy-safe migration, owner category forms, search category filter, and guest-facing category display for Hotel, Resort, Homestay, Guest House, Hostel, Apartment, and Villa.
+- Added exact-deadline, retry, duplicate decision/webhook, authorization, category validation, payment expiry, and PostgreSQL inventory concurrency tests.
+- Migration `20261216120000_owner_approval_and_property_categories` was applied only to `adivka_test`; the five PostgreSQL integration cases passed there. The existing PostgreSQL/Redis named volumes remain in place, and no migration/seed/reset/write was performed against `adivka`.
+- Final local verification: backend 199 passed / 5 DB cases skipped in the ordinary run, plus 5/5 DB integration cases passed separately; frontend 9 passed; both typechecks, both linters, both production builds, Prisma generation/validation, Prettier, and diff whitespace checks passed.
+- No live Razorpay operation, external email delivery, staging deployment, or authenticated browser E2E was performed. Work remains uncommitted; no push was made.
+
+## Admin payment review and refund management — 2026-12-17
+
+- Added admin-only payment-review pagination/search, provider/payment/booking/hold/audit detail inspection, and a reasoned provider reconciliation action. The action uses the existing payment confirmation transaction; it confirms only if the verified capture, original active inventory hold, all inventory counters, and payment deadline pass. Expired holds stay in review.
+- Added Razorpay full/partial refund initiation, stable local idempotency metadata/provider receipt, `X-Refund-Idempotency`, Payment-row locking plus serializable balance reservation, provider refund ID storage, explicit pending/error handling, manual provider reconciliation, and signed/idempotent `refund.created`, `refund.processed`, and `refund.failed` handling.
+- Added audited admin actions, final refund/payment state synchronization, guest in-app/email refund status notifications, admin refund queue/detail/history/forms, and API/security/payment QA documentation.
+- Added bounded retries for PostgreSQL serializable conflicts before returning a retryable refund reservation error. The payment row lock and captured-balance invariant remain authoritative; no provider call occurs until the reservation commits.
+- Applied the additive migration `20261217120000_payment_review_refunds` only to local `adivka_test`. Prisma reports all eight migrations applied and the schema up to date. The `adivka` development database was not modified.
+- Final local checks: backend **220 passed, 6 integration cases skipped by default**; frontend **10 passed**. The five booking/inventory PostgreSQL integration cases and the refund-balance concurrency case each passed against `adivka_test` when run sequentially. Backend/frontend typechecks and linters, both production builds, Prisma validation, Prettier check, and `git diff --check` passed.
+- Razorpay requests remain mocked; no Test Mode or live payment/refund call was sent. The integration suites emit the existing `pg` concurrent-query deprecation warning. Staging, real provider delivery, and authenticated browser E2E remain unverified.
+- This continuation remains uncommitted and on `codex/phase-1-completion`; no push was made.
+
+## Notification delivery reliability — 2026-12-17
+
+- Audited notification state/migration history, BullMQ dispatch IDs and retry behavior, Resend SDK idempotency forwarding, and worker shutdown. BullMQ deduplicates a repeated job ID only while that queue job remains retained; the notification row claim remains the final duplicate-send guard.
+- Added atomic notification claim tokens and recovery generations so an old worker cannot overwrite a newer claim. Stale recovery keeps the existing 15-minute threshold, records its count/time, permits at most three recovery generations, and uses a 60-second Resend request timeout to keep normal work well inside that lease.
+- Made queue IDs stable within a recovery generation and set queue attempts from the remaining persisted claim budget. The database caps actual delivery claims at five. Failed BullMQ job records are retained for a bounded period so pending work can be dispatched again after a transient database outage.
+- Added a durable first possible Resend attempt timestamp and a conservative migration backfill for pre-existing pending/processing rows that had already consumed attempts. The dispatcher stops automatic retries one hour before Resend's documented 24-hour idempotency retention expires; old ambiguous outcomes are retained locally and marked `FAILED` with an explicit unknown-outcome code rather than risking a duplicate send.
+- The Resend adapter forwards the stable key and abort signal, requires a provider email ID before reporting acceptance, and exposes only a generic delivery error. Worker logs contain job metadata/error names, not email addresses, credentials, or message content. Shutdown waits for active jobs and pending terminal-state writes and records cleanup failures with a nonzero exit status.
+- Added mocked tests for concurrent dispatch/claims, stale versus active processing, recovery limits, retry/key reuse, provider acceptance followed by a failed local state write, provider-window expiry, exhausted retries, stale-generation fencing, skipped email, and sanitized Resend adapter behavior.
+- Verification: focused notification/adapter tests **18 passed**; full backend **228 passed, 6 guarded database cases skipped by default**; backend typecheck, lint, Prisma validation/generation, repository formatting, and `git diff --check` passed. No database integration suite was run, no real email was sent, and no payment/provider call was made.
+- Email delivery remains bounded retry-based rather than exactly once. Staging, authenticated browser E2E, and real Resend delivery remain separate verification gates; Phase 1 is not declared complete.
+- Work remains on `codex/phase-1-completion` and uncommitted; no push was made.

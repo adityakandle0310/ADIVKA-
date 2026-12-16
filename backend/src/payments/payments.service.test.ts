@@ -26,6 +26,11 @@ const actor: AuthenticatedActor = {
   role: "GUEST",
   ownerProfileId: null,
 };
+const adminActor: AuthenticatedActor = {
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  role: "ADMIN",
+  ownerProfileId: null,
+};
 const bookingId = "22222222-2222-4222-8222-222222222222";
 const paymentRowId = "33333333-3333-4333-8333-333333333333";
 const roomTypeId = "44444444-4444-4444-8444-444444444444";
@@ -62,19 +67,34 @@ function createHarness() {
     guestId: string;
     mode: string;
     status: string;
+    paymentDeadline: Date | null;
     currency: string;
+    reference: string;
+    checkIn: Date;
+    checkOut: Date;
+    totalMinor: bigint;
+    guestCount: number;
+    roomCount: number;
     hold: typeof hold;
   } = {
     id: bookingId,
     guestId: actor.id,
     mode: "INSTANT",
     status: "PAYMENT_PENDING",
+    paymentDeadline: new Date("2099-01-01T00:00:00.000Z"),
     currency: "INR",
+    reference: "ADV-2035-TEST0001",
+    checkIn: date,
+    checkOut: new Date("2035-04-13T00:00:00.000Z"),
+    totalMinor: 10000n,
+    guestCount: 2,
+    roomCount: 1,
     hold,
   };
   const payment: {
     id: string;
     bookingId: string;
+    provider: string;
     providerOrderId: string | null;
     providerPaymentId: string | null;
     amountMinor: bigint;
@@ -84,6 +104,7 @@ function createHarness() {
   } = {
     id: paymentRowId,
     bookingId,
+    provider: "RAZORPAY",
     providerOrderId: orderId,
     providerPaymentId: null,
     amountMinor: 10000n,
@@ -143,7 +164,10 @@ function createHarness() {
       }),
     },
     booking: {
-      findUnique: vi.fn(async () => ({ status: booking.status })),
+      findUnique: vi.fn(async () => ({
+        ...booking,
+        property: { title: "Development stay" },
+      })),
       update: vi.fn(async ({ data }: { where: { id: string }; data: { status: string } }) => {
         booking.status = data.status;
         return booking;
@@ -164,7 +188,10 @@ function createHarness() {
     payment: {
       findUnique: vi.fn(async () => ({ ...payment })),
       findFirst: vi.fn(async () => ({ ...payment })),
-      updateMany: vi.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(payment, data);
+        return { count: 1 };
+      }),
     },
     paymentWebhookEvent: {
       findUnique: vi.fn(async ({ where }: { where: { providerEventId: string } }) => {
@@ -174,6 +201,7 @@ function createHarness() {
           : null;
       }),
     },
+    auditLog: { create: vi.fn(async () => ({})) },
     $transaction: vi.fn(async (work: (transaction: typeof tx) => Promise<unknown>) => {
       const paymentSnapshot = { ...payment };
       const bookingStatus = booking.status;
@@ -292,13 +320,14 @@ describe("Razorpay test order creation", () => {
     expect(provider.createOrder).not.toHaveBeenCalled();
   });
 
-  it("rejects owner-approval bookings", async () => {
+  it("allows payment-order creation after owner approval while its fifteen-minute window is open", async () => {
     const h = createHarness();
     h.booking.mode = "OWNER_APPROVAL";
 
-    await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow(
-      "Owner-approval checkout is disabled",
-    );
+    await expect(h.service.createTestOrder(actor, bookingId)).resolves.toMatchObject({
+      orderId,
+      testMode: true,
+    });
 
     expect(provider.createOrder).not.toHaveBeenCalled();
   });
@@ -308,7 +337,7 @@ describe("Razorpay test order creation", () => {
     h.hold.expiresAt = new Date("2000-01-01T00:00:00.000Z");
 
     await expect(h.service.createTestOrder(actor, bookingId)).rejects.toThrow(
-      "The inventory hold has expired.",
+      "The payment window or inventory hold has expired.",
     );
 
     expect(provider.createOrder).not.toHaveBeenCalled();
@@ -367,6 +396,19 @@ describe("Razorpay webhook payment lifecycle", () => {
     expect(h.payment.status).toBe("FAILED");
     expect(h.payment.providerPaymentId).toBe(firstPaymentId);
     expect(h.webhookEvents.get(request.eventId)?.status).toBe("PROCESSED");
+    expect(h.tx.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          recipientId: actor.id,
+          type: "PAYMENT_FAILED",
+          payload: expect.objectContaining({
+            reference: "ADV-2035-TEST0001",
+            recipientRole: "GUEST",
+          }),
+        }),
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it("persists authorization without capturing or confirming the booking", async () => {
@@ -382,6 +424,45 @@ describe("Razorpay webhook payment lifecycle", () => {
     expect(h.payment.status).toBe("AUTHORIZED");
     expect(h.booking.status).toBe("PAYMENT_PENDING");
     expect(h.tx.inventoryDay.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("routes a delayed authorization after owner payment expiry to review", async () => {
+    const h = createHarness();
+    h.booking.mode = "OWNER_APPROVAL";
+    h.booking.status = "EXPIRED";
+    h.booking.paymentDeadline = new Date("2000-01-01T00:00:00.000Z");
+    h.payment.status = "EXPIRED";
+    h.hold.status = "EXPIRED";
+    h.hold.expiresAt = new Date("2000-01-01T00:00:00.000Z");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity({ status: "authorized" }) } },
+      "evt_owner_late_authorization",
+      "payment.authorized",
+    );
+
+    await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
+
+    expect(h.payment.status).toBe("REVIEW_REQUIRED");
+    expect(h.booking.status).toBe("PAYMENT_REVIEW_REQUIRED");
+    expect(h.tx.bookingStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ toStatus: "PAYMENT_REVIEW_REQUIRED" }),
+    });
+  });
+
+  it("does not let a delayed failure overwrite an expired payment", async () => {
+    const h = createHarness();
+    h.booking.mode = "OWNER_APPROVAL";
+    h.booking.status = "EXPIRED";
+    h.booking.paymentDeadline = new Date("2000-01-01T00:00:00.000Z");
+    h.payment.status = "EXPIRED";
+    h.hold.status = "EXPIRED";
+    h.hold.expiresAt = new Date("2000-01-01T00:00:00.000Z");
+    const request = signedEvent({ payment: { entity: paymentEntity() } }, "evt_owner_late_failure");
+
+    await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
+
+    expect(h.payment.status).toBe("EXPIRED");
+    expect(h.booking.status).toBe("EXPIRED");
   });
 
   it("allows an authorized attempt to transition to a verified failure", async () => {
@@ -423,6 +504,48 @@ describe("Razorpay webhook payment lifecycle", () => {
     expect(h.booking.status).toBe("CONFIRMED");
     expect(h.tx.inventoryDay.updateMany).toHaveBeenCalledTimes(1);
     expect(h.tx.bookingStatusHistory.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("confirms an owner-approved booking only after a verified capture within its payment window", async () => {
+    const h = createHarness();
+    h.booking.mode = "OWNER_APPROVAL";
+    h.booking.paymentDeadline = new Date("2099-01-01T00:00:00.000Z");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity({ status: "captured", captured: true }) } },
+      "evt_owner_approval_capture",
+      "payment.captured",
+    );
+
+    await h.service.receiveWebhook(request.rawBody, request.signature, request.eventId);
+
+    expect(h.payment.status).toBe("CAPTURED");
+    expect(h.booking.status).toBe("CONFIRMED");
+    expect(h.tx.inventoryDay.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not confirm an owner-approved capture after its payment window closes", async () => {
+    const h = createHarness();
+    h.booking.mode = "OWNER_APPROVAL";
+    h.booking.status = "EXPIRED";
+    h.booking.paymentDeadline = new Date("2000-01-01T00:00:00.000Z");
+    h.hold.status = "EXPIRED";
+    h.hold.expiresAt = new Date("2000-01-01T00:00:00.000Z");
+    const request = signedEvent(
+      { payment: { entity: paymentEntity({ status: "captured", captured: true }) } },
+      "evt_owner_late_capture",
+      "payment.captured",
+    );
+
+    const result = await h.service.receiveWebhook(
+      request.rawBody,
+      request.signature,
+      request.eventId,
+    );
+
+    expect(result).toMatchObject({ bookingStatus: "PAYMENT_REVIEW_REQUIRED" });
+    expect(h.payment.status).toBe("CAPTURED");
+    expect(h.booking.status).toBe("PAYMENT_REVIEW_REQUIRED");
+    expect(h.tx.inventoryDay.updateMany).not.toHaveBeenCalled();
   });
 
   it("ignores order.paid when its order snapshot does not match the payment", async () => {
@@ -614,6 +737,74 @@ describe("Razorpay webhook payment lifecycle", () => {
 });
 
 describe("checkout verification and reconciliation", () => {
+  it("keeps a late captured payment in review when the original inventory hold expired", async () => {
+    const h = createHarness();
+    h.payment.status = "REVIEW_REQUIRED";
+    h.payment.providerPaymentId = firstPaymentId;
+    h.booking.status = "PAYMENT_REVIEW_REQUIRED";
+    h.hold.status = "RELEASED";
+    h.hold.expiresAt = new Date("2020-01-01T00:00:00.000Z");
+    provider.fetch.mockResolvedValue(paymentEntity({ status: "captured", captured: true }));
+
+    const result = await h.service.reviewAdminPayment(
+      adminActor,
+      paymentRowId,
+      "Verify late provider capture against released inventory",
+    );
+
+    expect(result).toMatchObject({
+      decision: "hold_unavailable",
+      paymentStatus: "CAPTURED",
+      bookingStatus: "PAYMENT_REVIEW_REQUIRED",
+    });
+    expect(h.booking.status).toBe("PAYMENT_REVIEW_REQUIRED");
+    expect(h.tx.inventoryDay.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("reconciles a reviewed capture only while its original hold and inventory remain active", async () => {
+    const h = createHarness();
+    h.payment.status = "REVIEW_REQUIRED";
+    h.payment.providerPaymentId = firstPaymentId;
+    h.booking.status = "PAYMENT_REVIEW_REQUIRED";
+    provider.fetch.mockResolvedValue(paymentEntity({ status: "captured", captured: true }));
+
+    const result = await h.service.reviewAdminPayment(
+      adminActor,
+      paymentRowId,
+      "Recheck captured payment and active inventory hold",
+    );
+
+    expect(result).toMatchObject({
+      decision: "confirmed_with_active_hold",
+      paymentStatus: "CAPTURED",
+      bookingStatus: "CONFIRMED",
+    });
+    expect(h.tx.inventoryDay.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("verifies a captured owner-approved checkout during the payment window", async () => {
+    const h = createHarness();
+    h.booking.mode = "OWNER_APPROVAL";
+    h.booking.paymentDeadline = new Date("2099-01-01T00:00:00.000Z");
+    provider.fetch.mockResolvedValue(paymentEntity({ status: "captured", captured: true }));
+
+    const result = await h.service.verifyCheckout(actor, {
+      bookingId,
+      razorpay_order_id: orderId,
+      razorpay_payment_id: firstPaymentId,
+      razorpay_signature: checkoutSignature(orderId, firstPaymentId, checkoutSecret),
+    });
+
+    expect(result).toMatchObject({
+      verified: true,
+      paymentStatus: "captured",
+      bookingStatus: "CONFIRMED",
+    });
+    expect(h.payment.status).toBe("CAPTURED");
+    expect(h.booking.status).toBe("CONFIRMED");
+    expect(h.tx.inventoryDay.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it("persists a provider-reported failure without confirming the booking", async () => {
     const h = createHarness();
     provider.fetch.mockResolvedValue(paymentEntity());
